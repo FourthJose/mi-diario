@@ -1,9 +1,16 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { X, Save, ImagePlus, Link2, Trash2, Plus, Crop } from 'lucide-react';
+import { X, Save, ImagePlus, Link2, Trash2, Plus, Crop, Clock } from 'lucide-react';
 import RichTextEditor from './RichTextEditor';
 import ImageCropperModal from './ImageCropperModal';
 import { DEFAULT_EVENT_CATEGORIES, getCategoryBadgeStyle } from '../utils/constants';
-import { formatEditedDate, getCurrentYearMonth, normalizeYearMonth } from '../utils/dates';
+import {
+  formatEditedDate,
+  getCurrentYearMonth,
+  hasCrossedMonthMidpoint,
+  isEventFuture,
+  isEventUpcomingSoon,
+  normalizeYearMonth
+} from '../utils/dates';
 import { ensureHtml } from '../utils/html';
 import { uploadImage } from '../utils/storage';
 
@@ -27,7 +34,9 @@ export default function EventEditorModal({
   const [date, setDate] = useState(getCurrentYearMonth());
   const [category, setCategory] = useState(fallbackCat.name);
   const [color, setColor] = useState(fallbackCat.color);
+  const [isFuture, setIsFuture] = useState(false);
   const [description, setDescription] = useState('<p></p>');
+  const [futureDescription, setFutureDescription] = useState('<p></p>');
   const [ratingInput, setRatingInput] = useState('');
   const [images, setImages] = useState([]);
   const [imageUrlInput, setImageUrlInput] = useState('');
@@ -53,7 +62,9 @@ export default function EventEditorModal({
     setDate(targetDate);
     setCategory(initialEvent?.category || fallbackCat.name);
     setColor(initialEvent?.color || fallbackCat.color);
+    setIsFuture(initialEvent ? isEventFuture(initialEvent) : false);
     setDescription(ensureHtml(initialEvent?.description || ''));
+    setFutureDescription(ensureHtml(initialEvent?.futureDescription || ''));
     setImages(
       Array.isArray(initialEvent?.images)
         ? initialEvent.images.map((img, idx) => ({
@@ -104,8 +115,18 @@ export default function EventEditorModal({
     return ratings.find((r) => normalizeYearMonth(r.date) === norm) || null;
   }, [date, ratings]);
 
+  const dateCrossedMidpoint = useMemo(() => hasCrossedMonthMidpoint(date), [date]);
+  const effectiveIsFuture = isFuture && !dateCrossedMidpoint;
+  const willBeUpcomingSoon = useMemo(
+    () => effectiveIsFuture && isEventUpcomingSoon({ date, isFuture: true }),
+    [effectiveIsFuture, date]
+  );
+
   const handleDateChange = (newDate) => {
     setDate(newDate);
+    if (hasCrossedMonthMidpoint(newDate)) {
+      setIsFuture(false);
+    }
     const norm = normalizeYearMonth(newDate);
     const found = ratings.find((r) => normalizeYearMonth(r.date) === norm);
     if (found) {
@@ -234,11 +255,14 @@ export default function EventEditorModal({
         title: trimmedTitle,
         category,
         color,
+        isFuture: isFuture && !hasCrossedMonthMidpoint(normDate),
+        hasBeenEdited: Boolean(initialEvent),
         created_date: initialEvent
           ? initialEvent.created_date || initialEvent.edited_date || todayFormatted
           : todayFormatted,
-        edited_date: todayFormatted,
+        edited_date: initialEvent ? todayFormatted : '',
         description: description || '<p></p>',
+        futureDescription: futureDescription || '<p></p>',
         images: resolvedImages
       };
 
@@ -338,6 +362,55 @@ export default function EventEditorModal({
             </div>
           </div>
 
+          <div
+            className={`rounded-[4px] border px-3.5 py-2.5 transition-colors ${
+              effectiveIsFuture
+                ? 'border-dashed border-[#74B1D3] bg-[#F2F9FD]'
+                : 'border-[#D5E2E9] bg-[#F7FAFC]'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label
+                className={`inline-flex items-center gap-2 select-none ${
+                  dateCrossedMidpoint ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={effectiveIsFuture}
+                  disabled={dateCrossedMidpoint}
+                  onChange={(e) => setIsFuture(e.target.checked)}
+                  className="w-4 h-4 accent-[#0084B4] rounded cursor-pointer disabled:cursor-not-allowed"
+                />
+                <span className="text-xs font-bold text-[#222222]">
+                  Evento futuro
+                </span>
+              </label>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {effectiveIsFuture && (
+                  <span className="tw-future-badge inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] text-[11px] font-bold">
+                    <Clock size={11} />
+                    <span>Evento futuro</span>
+                  </span>
+                )}
+                {willBeUpcomingSoon && (
+                  <span className="tw-soon-badge inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] text-[11px] font-bold">
+                    <Clock size={11} />
+                    <span>Próximo a suceder</span>
+                  </span>
+                )}
+              </div>
+            </div>
+            <p className="text-[11px] text-[#667788] mt-1">
+              {dateCrossedMidpoint
+                ? 'Este mes ya cruzó su mitad, así que el evento se trata como pasado/presente automáticamente.'
+                : effectiveIsFuture
+                ? 'Se mostrará su descripción futura con estilo propio; al cruzar la mitad del mes pasará a evento normal.'
+                : 'Actívalo si este evento aún no ocurre para redactar una descripción futura alternativa.'}
+            </p>
+          </div>
+
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
               <div className="flex items-center gap-2.5">
@@ -384,12 +457,45 @@ export default function EventEditorModal({
             </div>
           </div>
 
-          <div>
-            <label className="block text-xs font-bold text-[#444444] mb-1">
-              Historia / Descripción
-            </label>
-            <RichTextEditor value={description} onChange={setDescription} />
-          </div>
+          {effectiveIsFuture ? (
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                <label className="text-xs font-bold text-[#00668C] inline-flex items-center gap-1.5">
+                  <Clock size={13} />
+                  <span>Descripción futura</span>
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <span className="tw-future-badge inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] text-[10px] font-bold">
+                    Solo visible en modo futuro
+                  </span>
+                  {willBeUpcomingSoon && (
+                    <span className="tw-soon-badge inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] text-[10px] font-bold">
+                      Próximo a suceder
+                    </span>
+                  )}
+                </div>
+              </div>
+              <RichTextEditor
+                key="future-desc"
+                variant="future"
+                value={futureDescription}
+                onChange={setFutureDescription}
+                placeholder="Describe tus planes, expectativas o cómo imaginas este evento futuro..."
+              />
+            </div>
+          ) : (
+            <div>
+              <label className="block text-xs font-bold text-[#444444] mb-1">
+                Historia / Descripción
+              </label>
+              <RichTextEditor
+                key="present-desc"
+                variant="default"
+                value={description}
+                onChange={setDescription}
+              />
+            </div>
+          )}
 
           <div className="space-y-3">
             <div className="flex items-center justify-between">

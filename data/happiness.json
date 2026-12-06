@@ -1,41 +1,4 @@
 {
-  "categories": [
-    {
-      "id": "cat-primes",
-      "name": "Primes",
-      "color": "#0076c5"
-    },
-    {
-      "id": "cat-etapas",
-      "name": "Cambio de etapas",
-      "color": "#dea0f3"
-    },
-    {
-      "id": "cat-sociales",
-      "name": "Eventos sociales",
-      "color": "#ef4444"
-    },
-    {
-      "id": "cat-globales",
-      "name": "Eventos globales",
-      "color": "#000000"
-    },
-    {
-      "id": "cat-crecimiento",
-      "name": "Crecimiento personal",
-      "color": "#1197d4"
-    },
-    {
-      "id": "cat-romanticos",
-      "name": "Intereses románticos",
-      "color": "#27b45b"
-    },
-    {
-      "id": "cat-rechazos",
-      "name": "Rechazos",
-      "color": "#ff9d4d"
-    }
-  ],
   "ratings": [
     {
       "date": "2016-01",
@@ -351,75 +314,75 @@
     },
     {
       "date": "2022-07",
-      "happiness": 2.12
+      "happiness": 7.12
     },
     {
       "date": "2022-08",
-      "happiness": 2.15
+      "happiness": 6.95
     },
     {
       "date": "2022-09",
-      "happiness": 2.26
+      "happiness": 7.15
     },
     {
       "date": "2022-10",
-      "happiness": 2.25
+      "happiness": 7.06
     },
     {
       "date": "2022-11",
-      "happiness": 2.35
+      "happiness": 7.21
     },
     {
       "date": "2022-12",
-      "happiness": 3.52
+      "happiness": 7.62
     },
     {
       "date": "2023-01",
-      "happiness": 3.53
+      "happiness": 7.27
     },
     {
       "date": "2023-02",
-      "happiness": 3.54
+      "happiness": 6.42
     },
     {
       "date": "2023-03",
-      "happiness": 3.51
+      "happiness": 6.45
     },
     {
       "date": "2023-04",
-      "happiness": 3.52
+      "happiness": 6.3
     },
     {
       "date": "2023-05",
-      "happiness": 3.53
+      "happiness": 6.18
     },
     {
       "date": "2023-06",
-      "happiness": 3.51
+      "happiness": 6.27
     },
     {
       "date": "2023-07",
-      "happiness": 3.52
+      "happiness": 6.33
     },
     {
       "date": "2023-08",
-      "happiness": 3.52
+      "happiness": 6.45
     },
     {
       "date": "2023-09",
-      "happiness": 3.52
+      "happiness": 6.36
     },
     {
       "date": "2023-10",
-      "happiness": 2.95
+      "happiness": 4.86
     },
     {
       "date": "2023-11",
-      "happiness": 3.85
+      "happiness": 6.18
     },
     {
       "date": "2023-12",
-      "happiness": 6.91
+      "happiness": 7.91
     },
     {
       "date": "2024-01",
@@ -572,7 +535,10 @@
       "edited_date": "01 dic 2025",
       "description": "<p>Un día me hallaba sentado en mi computador viendo videos. En un momento veo en las sugerencias de YouTube un video de la NASA sobre los robots que utilizaban en diversas tareas. Me quedé maravillado y desde ese momento me enamoré de la robótica. Empecé a ver más videos sobre robótica, a leer y aprender.</p><p>Luego de saber lo suficiente, descubrí que quería ser ingeniero mecatrónico y fundar mi propia empresa. Fue en ese momento que la promesa que le hice a mi familia desde que tenía 4 años de que iba a obtener una beca y estudiar gratis donde quisiera se volvió un propósito claro, pues ahora sabía qué quería estudiar.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-002",
@@ -583,7 +549,10 @@
       "edited_date": "01 dic 2025",
       "description": "<p>Fue un cumpleaños muy especial. 2016 me tenía cansado, y recibir la noticia de que nos íbamos a mudar en unos meses, junto con el descubrimiento de que mi pasión era la robótica, me dio una luz de esperanza.</p><p>Todos mis primos, y amigos cercanos fueron a mi fiesta. La pasé como pocas veces antes. Bailé, reí, me sorprendí y jugué. Aquí empecé a ver cómo quería mi entorno y me propuse a no prolongar el bullying mucho más.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-003",
@@ -594,18 +563,24 @@
       "edited_date": "01 dic 2025",
       "description": "<p>Pude moverme de mi antiguo hogar, un lugar donde no era tratado de la mejor manera y sufría mucho bullying. Aquí, conocí a personas que, sin tener la obligación, me apoyaron, fueron buenos amigos y me incluyeron desde el primer día. Gracias a ellos pude volverme extrovertido poco a poco y desarrollar mis habilidades físicas, pues ahora podía correr y jugar con alguien.</p><p>Me di cuenta de que el bullying no era algo normal y que lo normal era tener amigos que te valoraran por quien eres.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-004",
       "date": "2017-12",
       "title": "La primera chica que se interesó en mí",
-      "category": "Intereses románticos",
+      "category": "Interés hacia mí",
       "color": "#27b45b",
       "edited_date": "01 dic 2025",
       "description": "<p>Llegó a finales de año a mi conjunto, su nombre es María Isabel. Al principio le interesaba a varias personas pero se fijó en mí. Esto hizo que aprovechara su posición para infligir odio hacia mí en los otros chicos interesados en ella. Con el tiempo la expuse y todos se dieron cuenta de sus intenciones y volvimos a ser amigos.</p><p>Nunca pasó algo entre nosotros, pues rápidamente me di cuenta de la clase de persona que era. Se volvió una enemiga de todos en el conjunto con el tiempo y logró cesar nuestros encuentros de decenas de chicos para jugar y divertirnos.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-005",
@@ -616,106 +591,136 @@
       "edited_date": "01 dic 2025",
       "description": "<p>Terminé quinto y me gradué de primaria. Me pasé a un colegio con secundaria, y decidí que sería el colegio donde estaban mis amigos cercanos del conjunto. Un nuevo lugar, con nuevas personas por conocer y nuevos retos.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-006",
       "date": "2018-07",
       "title": "Knock-out",
-      "category": "Eventos sociales",
+      "category": "Evento social",
       "color": "#ef4444",
       "edited_date": "01 dic 2025",
       "description": "<p>Después de que mis nuevos vecinos y amigos me enseñaran que merezco ser tratado bien, la furia que me producía el bullying de tantos años me hizo decir \"basta\" y finalmente cesar con el acoso perpetuo.</p><p>Con el tiempo me volví una de las personas más temidas y respetadas de mi colegio. Pero no usaba mi fuerza para inflingir temor, sólo abusaba de los abusones y protegía a mis amigos.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-007",
       "date": "2019-03",
       "title": "Viviendo un sueño: mi primer prime",
-      "category": "Primes",
+      "category": "Prime",
       "color": "#0076c5",
       "edited_date": "02 mar 2026",
       "description": "<p>2019 fue, sin contar lo que esta siendo 2026, el año más fantástico que he vivido jamás. Durante todo el año todo se alineó: las personas molestas desaparecieron, me respetaban el el colegio, era el mejor, y mi grupo de amigos estaba más consolidado que nunca. Tuve muchas salidas inolvidables, momentos graciosos y encuentros casi que mágicos con mis amigos.</p><p>2019 fue el último año que salí con mis vecinos, pero sin dudas el más sólido y un momento donde todo tenía colores impresionantes. No me faltó nada, me reía a diario y estaba en sintonía con todo. Parece que las cosas no podían mejorar más.</p>",
       "images": [],
-      "created_date": "02 mar 2026"
+      "created_date": "02 mar 2026",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-008",
       "date": "2020-03",
       "title": "Inicio de la pandemia",
-      "category": "Eventos globales",
+      "category": "Evento global",
       "color": "#000000",
       "edited_date": "01 dic 2025",
       "description": "<p>Cuando estaba en mi mejor momento, con más amigos y con más plenitud, apareció el COVID-19, una pandemia que nos obligó a estar en casa por más de un año y que cambiaría para siempre las garantías que tenía sobre el mundo.</p><p>Sentía que iba a perder mi adolescencia y que me habían robado la alegría. Quería volvera a 2019 y vivir una vez más la alegría que me daba tener a mis amigos. Aunque mantuve la comunicación por Discord con ellos, no era lo mismo.</p><p>Con el tiempo desarrollé la única depresión que he tenido jamás, fue profunda y penetrante, y cada noticia que oía sobre el cómo el estado de emergencia se prolongaba me generaba más malestar. Empecé a tener traumas con el miedo a no poder volver a integrarme en sociedad.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-009",
       "date": "2020-08",
       "title": "Amiga a la distancia",
-      "category": "Intereses románticos",
+      "category": "Interés hacia mí",
       "color": "#27b45b",
       "edited_date": "01 dic 2025",
       "description": "<p>Fue mi mejor amiga en su día, su nombre es Alessia y le decíamos Ali. La conocí por un amigo mío que era su novio a distancia, quien la presento por WhatsApp, pues ella es de Costa Rica. Se interesó en mí porque fui su apoyo más grande en sus momentos más difíciles. Tuve que decirle que no porque incluso si sólo teníamos 13 años, las relaciones a distancia no eran lo mío.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-010",
       "date": "2021-06",
       "title": "Una chica inesperada",
-      "category": "Intereses románticos",
+      "category": "Interés hacia mí",
       "color": "#27b45b",
-      "edited_date": "01 dic 2025",
-      "description": "<p>Conocí a esta chica sin esperarlo cuando recién terminaba la cuarentena, su nombre es Iris. Ella y sus amigas me pidieron su número, y aunque al principio parecía ir todo bien, las inseguridades me consumieron y la acabaron alejando de mí.</p>",
+      "created_date": "01 dic 2025",
+      "edited_date": "02 dic 2026",
+      "description": "<p>Conocí a esta chica sin esperarlo cuando recién terminaba la cuarentena, su nombre es Iris. Ella y sus amigas me pidieron su número, y aunque al principio parecía ir todo bien, las inseguridades me consumieron y la acabaron alejando de mí.</p><p>Iris era muy madura para la edad que entonces teníamos. 14 años ambos. Ella trató de aceptarme de todas formas, diciendo que me quería y yo no era el imbécil que decía ser. Mis inseguridades eran tan fuertes que a pesar de ello me fui sin previo aviso.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": true
     },
     {
       "id": "evt-011",
       "date": "2021-07",
       "title": "Una vieja amiga",
-      "category": "Intereses románticos",
+      "category": "Interés hacia mí",
       "color": "#27b45b",
       "edited_date": "01 dic 2025",
       "description": "<p>Su nombre es Salomé. Aunque ya la conocía desde 2019 porque mi madre y la suya hablaban a la salida del colegio mientras me esperaban, nos hicimos bastante cercanos cuando terminó la cuarentena. Todos los días hablábamos y subíamos juntos a casa junto con otros amigos, pues compartíamos cohorte en el periodo de alternancia.</p><p>Con el pasar de las semanas, ella empezó a ser más cariñosa conmigo, y aunque al principio no le presté mucha atención, con el tiempo me di cuenta de que me gustaba. Los demás empezaron a ejercer presión social, y eso me confundió.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-012",
       "date": "2021-10",
       "title": "Mi primer rechazo",
-      "category": "Rechazos",
+      "category": "Rechazo",
       "color": "#ff9d4d",
       "edited_date": "01 dic 2025",
       "description": "<p>Salomé me rechazó de una forma confusa. Dijo que me quería como amigo y preguntó por qué no le había confesado mis sentimientos antes, lo cual para mí era ilógico, pues lo hacía ahora. En su día percibí esto como una conducta vengativa por no haberle confesado mis sentimientos cuando ella quería que lo hiciera.</p><p>Fue un dolor sin igual porque además de que jamás había sido rechazado antes, estaba en un punto donde mi autoestima no existía y me odiaba completamente. Esto hizo que tocara mi punto más bajo jamás y octubre y noviembre estuviesen llenos de dolor, autodesprecio y pensamientos de autoodio inmensos.</p><p>Con el pasar de los meses dejó de doler y los motivos dejaron de importarme, y al final me di cuenta de que sólo me gustó por la presión social de aquellos que nos rodeaban y que se trataba de una obsesión por miedo a estar solo. Supe que ella no sabía lo que quería y que yo merecía algo mejor.</p><p>Hoy, cuando me la encuentro por ahí, veo en sus ojos el arrepentimiento de haberme rechazado y una búsqueda de contacto, pero para mí es una desconocida y simplemente sigo mi camino.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-013",
       "date": "2021-12",
       "title": "La trampa de decir sí por desesperación",
-      "category": "Intereses románticos",
+      "category": "Interés hacia mí",
       "color": "#27b45b",
       "edited_date": "01 dic 2025",
       "description": "<p>Una chica llegó a mi vida interesada en mí recién saliendo del abismo: Paulina. Al principio parecía que iba a ayudarme a sobrellevar todo y le dije sí incluso si no me gustaba, pero con el tiempo me confundió más y me empezó a evitar poco a poco. Cuando la confronté, las cosas no salieron bien y decidí cortar comunicación.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-014",
       "date": "2022-06",
       "title": "No más amigos",
-      "category": "Eventos sociales",
+      "category": "Evento social",
       "color": "#ef4444",
       "edited_date": "01 dic 2025",
       "description": "<p>Las personas a las que había llamado amigos antes habían cambiado. Mi mejor amigo y mano derecha en 2019 parecía ser otra persona con la llegada de nuevas caras. Siempre recalcaba cosas negativas de mí a pesar de conocer mis problemas de autoestima y decía que desaproveché una oportunidad con las chicas anteriores. Se burlaba de mí por la chica que me rechazó.</p><p>Fue muy caótico y difícil al principio. Tuve que discutir con todos a quienes llamé amigos y parar de una vez por todas a la única persona que pretendía seguirme acosando desde hace años. Corté lazos con todos y sólo dos de ellos se quedaron a mi lado.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-015",
@@ -726,7 +731,10 @@
       "edited_date": "01 dic 2026",
       "description": "<p>Me gradué con honores, fui el mejor de mi promoción y el mejor en las pruebas de estado. Obtuve tan prometida beca y mi familia sintió una alegría y orgullo enormes. Todos aquellos que se burlaron de mí parecieron mostrarme respeto en ese momento. Las personas que me dieron la espalda se pararon a aplaudirme y mis docentes me repitieron que ellos sabían que mi destino era el éxito.</p><p>Decidí limar asperezas con todas las personas con las que discutí y fui a una cena conmemorativa con mi familia. Me sentí orgulloso de mí, incluso si los últimos años no había estado al 100%, logré mis objetivos.</p>",
       "images": [],
-      "created_date": "01 dic 2026"
+      "created_date": "01 dic 2026",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-016",
@@ -737,7 +745,10 @@
       "edited_date": "01 dic 2025",
       "description": "<p>Con la llegada del nuevo año y con un paso más cerca de mis sueños, supe que debía trabajar cada parte de ellos, y esto incluía lo físico. Empecé a ir al gimnasio y comencé1 en el powerlifting, con tal de poder volverme el más fuerte y poder proteger a los demás. Hoy soy una de las personas más fuertes donde sea que voy, y me siento orgulloso de mí por llegar donde estoy.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-017",
@@ -748,51 +759,66 @@
       "edited_date": "01 dic 2025",
       "description": "<p>Con mi beca decidí entrar a la mejor universidad del país a estudiar la carrera de mis sueños: Ingeniería Mecatrónica. Con un nuevo semblante, empecé a socializar como nunca y rápidamente me gané el cariño de todos. Me reencontré con un amigo del colegio y conocí a un chico y una chica que se volvieron rápidamente mis mejores amigos.</p><p>Destaqué rápido, los profesores decían ver en mí una chispa y sentía que el futuro sólo podía ser mejor. Estaba en un entorno donde me sentía yo y ya no estaban las personas peligrosas y conflictivas de mi colegio.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-018",
       "date": "2024-07",
       "title": "Mi primer amor verdadero",
-      "category": "Intereses románticos",
+      "category": "Interés hacia mí",
       "color": "#209c4e",
       "edited_date": "01 dic 2025",
       "description": "<p>Al destacar tanto en la universidad, mi presencia era difícil de ignorar. Entre las personas que no pudieron ignorarme, estaba ella: Eileen, una chica que rápidamente se volvió mi amiga y siempre se reía de mis bromas. Ella y su mejor amiga entraron al grupo de amigos.</p><p>A sólo un día de conocerla, mientras estábamos preparándonos para un examen, la miré a los ojos y algo en mí se sacudió, ya no la veía sólo como una amiga. Empezamos a estar juntos y a hablar todo el tiempo, y ella se mostraba cariñosa conmigo siempre. Además, nuestra parada de bus al ir y llegar a casa era la misma, y además estábamos en el mismo grupo. Todo parecía obra del destino.</p><p>Conocí a su familia y me adoraron, sentía que ella iba a ser diferente a las anteriores. Pero entonces, las inseguridades volvieron, y en medio de un ataque de ira ella se alejó de mí por miedo. Intenté arreglar las cosas, pero ya era demasiado tarde.</p><p>Con el pasar del tiempo empecé a decir mentiras sobre lo que yo creía que ella sentía por mí. Y un día uno de los chicos que me oyó decir esto me grabó en secreto.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-019",
       "date": "2024-10",
       "title": "Un corte definitivo",
-      "category": "Eventos sociales",
+      "category": "Evento social",
       "color": "#ef4444",
       "edited_date": "01 dic 2025",
       "description": "<p>Cuando Eileen supo de las mentiras que yo dije por la grabación que le envió el chico que me grabó en secreto, dijo que no podía perdonarme, incluso si estas mentiras fueron inofensivas.</p><p>Yo le expresé lo feliz que me hacía y cuánto me dolía que ella dijera eso. Ella sólo dijo que lo superó y que me deseaba lo mejor, pero que hasta aquí llegaba la cosa. Fue el dolor más grande que he sentido, pero incluso con eso, no llegué al fondo de antes.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-020",
       "date": "2025-02",
       "title": "Un rechazo con veneno",
-      "category": "Rechazos",
+      "category": "Rechazo",
       "color": "#ff9d4d",
       "edited_date": "01 dic 2025",
       "description": "<p>Busqué a esta chica como distracción de aquel dolor reciente, su nombre es María José. Sin embargo, cuando me estaba encariñando, empecé a ver un resentimiento extraño en ella, pero por error decidí ignorarlo.</p><p>Un día, casi que con la intención de que le preguntara, se estaba secreteando con su mejor amiga en mi presencia. Yo pregunté qué ocurría, y confesó que sentía cosas por mi mejor amigo. En ese momento le confesé mis sentimientos y ella me dijo que no estaba interesada. Volví a caer en los ciclos de inseguridad y dolor de antaño y me traté terriblemente mal. Eso, en vez de generar empatía en ella, generó fastidio. Se fue sin decir nada, pero con ese mismo resentimiento extraño hacia mí.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-021",
       "date": "2025-03",
       "title": "Una nueva más que amiga",
-      "category": "Intereses románticos",
+      "category": "Interés hacia mí",
       "color": "#27b45b",
       "edited_date": "01 dic 2025",
       "description": "<p>María Isabel, una amiga a la que le confesé mis conductas autodestructivas y el rechazo que sufrí me dijo que ella no pensaba que yo fuera nada de lo que decía. Intentamos tener algo, pero aún estaba buscando repararme del dolor, y en medio de mi vulnerabilidad, María José le dijo cosas de mí a ella para desestabilizarme. Lo consiguió, y la confronté, pero había logrado su cometido. La chica dijo que no quería nada, pues además de la inmadurez que mostré, nuestros enfoques eran muy distintos. Seguimos siendo amigos.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-022",
@@ -803,40 +829,52 @@
       "edited_date": "01 dic 2025",
       "description": "<p>Vi que era alguien increíble y decidí que ya era tiempo de autoengañarme con tanto odio. Juré amarme, y logré amarme. Después de tantos años, al fin me quería, y se sintió como una gran victoria.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-023",
       "date": "2025-04",
       "title": "Un freno autoimpuesto",
-      "category": "Intereses románticos",
+      "category": "Interés hacia mí",
       "color": "#27b45b",
       "edited_date": "01 dic 2025",
       "description": "<p>Una chica que llegó a mi vida muy interesada en mí. Se llama Milli y es de Argentina, y con el tiempo nos fuimos conociendo bastante. Sin embargo, al ver que estaba decidida a viajar a Colombia para verme y gastar tanto dinero en ese viaje, me pregunté si estaba seguro de esto. Al final, me di cuenta de que aún amaba a aquella chica de julio de 2024, y decidí no hacer que ella gastase tanto sólo por verme. Le dije que no podíamos ser nada más y le deseé lo mejor.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-024",
       "date": "2025-05",
       "title": "Una historia complicada",
-      "category": "Intereses románticos",
+      "category": "Interés hacia mí",
       "color": "#27b45b",
       "edited_date": "01 dic 2025",
       "description": "<p>Sarah fue una chica que se interesó en mí y decidió hablarme. Comenzamos a salir y al inicio todo parecía marchar en orden; sin embargo, empezó a ocultarme en redes sociales y no me explicaba lo sucedido cuando le preguntaba. Decidí bloquearla, pero posteriormente le ofrecí un nuevo comienzo con un ramo de rosas. En ese momento, buscó ayuda de otras personas de mi círculo, y eligió escuchar los consejos de María José, la cual le dijo que yo aún extrañaba a Eileen. Sarah la escuchó y no quería nada más conmigo. Le di tiempo para pensarlo y decidió decir que no. Me retiré y no volví a hablarle. Aunque luego quiso volver, ya no me interesaba.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-025",
       "date": "2025-10",
       "title": "Un resultado esperado con acciones inesperadas",
-      "category": "Rechazos",
+      "category": "Rechazo",
       "color": "#ff9d4d",
       "edited_date": "01 dic 2025",
       "description": "<p>Fue mi amiga durante un año y con el pasar de los meses nos fuimos haciendo muy cercanos, su nombre es Carolina. Las personas empezaron a decir que ella sentía cosas por mí, pero yo no lo creía.</p><p>Con el tiempo fui viendo conductas de ella que por la predisposición de la duda me hicieron preguntarme si lo que los demás decían era cierto. Decidí fingir que me gustaba para saber la verdad y le confesé mis falsos sentimientos. Me dijo que no le interesaba, y además empezó a hablarme de quienes le gustaban y pedir mi opinión. Rápidamente percibí que me estaba faltando al respeto, y algo de mí esta vez no me hizo sentir dolor ni enojarme, simplemente me hizo entender que ella era una persona que no me valoraba. Decidí dejarle de hablar para siempre y también ausentarme del grupo de amigos, pues no sólo se trataba de que ella estuviera ahí, sino del cómo no me sentía cómodo allí.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-026",
@@ -847,18 +885,24 @@
       "edited_date": "01 dic 2025",
       "description": "<p>Luego del rechazo que acababa de sufrir, entendí qué era el sentimiento que se despertó en mí durante ese momento. Estaba ante el reconocimiento de mi valor intrínseco. Ahora no permitiría que nadie me hiciera dudar de quién soy.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-027",
       "date": "2025-11",
       "title": "Un desprecio que ya no afecta",
-      "category": "Rechazos",
+      "category": "Rechazo",
       "color": "#ff9d4d",
       "edited_date": "01 dic 2025",
       "description": "<p>Isabel, una persona muy particular que llegó como amiga por la que sentí algo más especial. Fui su apoyo y quise mostrarle que yo estaba allí. Ella estaba interesada en alguien más, y cuando le confesé mis sentimientos me dijo que no. Lejos de dolerme simplemente me hizo retirarme. Sin embargo, volví a ella con el fin de ser su amigo, pues quería explorar otras formas de gestionar el rechazo. Lejos de apreciar que esta vez elegí ser su amigo, empezó a acercarse a mí cuando requería confort y a tratarme mal cuando estaba bien. Me retiré en silencio y reafirmé que es más saludable alejarme de las mujeres me rechazan, pues desde ese momento demuestran que son incapaces de valorar al gran hombre que tienen en frente, aunque no sea su culpa. Y la verdad les deseo lo mejor, creo que todos somos maravillosos a nuestra manera, pero simplemente no somos compatibles. Yo busco una mujer igual de apasionada que yo. Y hasta que no la encuentre, permaneceré solitario y feliz; pero sin odios, porque eso no suma.</p>",
       "images": [],
-      "created_date": "01 dic 2025"
+      "created_date": "01 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-028",
@@ -869,73 +913,94 @@
       "edited_date": "05 dic 2025",
       "description": "<p>El primero de diciembre, un día antes de mi cumpleaños, decidí cerrar todos los ciclos que se adueñaban de mi mente, entre ellos Eileen. Cuando pude ver que hoy hablaba igual, no había cambiado nada y seguía con resentimiento hacia mí, entendí que la lección que ella me había dado era que no debía enamorarme del potencial de las personas, pues muchas veces eligen ser su peor versión y su potencial es un fantasma. Espero terminar de soltarla rápido aunque no sea fácil. Reconozco que cuando te acostumbraste a soñar girando en torno a alguien por más de 16 meses, no es fácil soltarla de la noche a la mañana.</p><p>Estuve pensando si retomar el grupo de amigos que lideraba antes de irme en octubre, pero consideré que no vale la pena, pues nunca me sentí del todo cómodo con ellos, y la verdad no lo veo como una necesidad, pues la felicidad que he empezado a recuperar no la sentía hace mucho tiempo, y creo que en parte viene de la paz.</p><p>He retomado algunos hábitos que me hacían feliz hace años, como ver los videos de mis youtubers favoritos, escuchar música que de verdad me gusta y no cosas que sólo generan dopamina corta y ni me gusta, dejar el doomscrolling y, la verdad, porque me lo gané, ser un vago estas vacaciones. Eso sí, sigo ayudando en mi casa jajaja.</p>",
       "images": [],
-      "created_date": "05 dic 2025"
+      "created_date": "05 dic 2025",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-029",
       "date": "2026-01",
       "title": "He empezado a amar al mundo",
-      "category": "Primes",
+      "category": "Prime",
       "color": "#0076c5",
       "edited_date": "29 ene 2026",
       "description": "<p>Hay algo inexplicable en el giro inesperado, hasta para mí, que ha dado mi corazón. Luego de unas vacaciones hermosas e inolvidables con mi familia, creía que la EIA sólo se iba a volver aún más molesta para mí. Pero... no fue así. Desde el primer día volví a sentir la universidad como ese lugar increíble que conocí en primer semestre. Hice nuevos amigos, me reí y empecé a darme cuenta de que algo había cambiado en mí: ahora la falta de dolor al ser herido que experimenté por primera vez en octubre se había convertido en una compasión que no termino de entender, ahora ya no siento que las personas tengan algo en mi contra, sino que están tan agobiados y asustados que hieren sin querer.</p><p>La motivación de estudiar también ha regresado, y aunque reconozco que no he iniciado con 5,0 perfecto, al menos sí me mantengo cerca.</p><p>Es extrañamente hermoso sentirse así, ya no siento hostilidad, sino una oportunidad de colaborar. Mi entorno se ve más vivo y ahora hasta me emocionan cosas tan simples como saber que existen buses que me llevan a mi casa. Las personas me inspiran ternura y ya no desconfianza, y me ocurre lo que antiguamente ocurría, pero al revés: cuando aparece la tristeza se ve opacada por la alegría. Un amador del mundo es lo que siempre quise ser, y aunque no estoy aún allí del todo, me esfuerzo por llegar a ese punto cada día.</p>",
       "images": [],
-      "created_date": "29 ene 2026"
+      "created_date": "29 ene 2026",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-030",
       "date": "2026-05",
       "title": "La arrepentida",
-      "category": "Rechazos",
+      "category": "Rechazo",
       "color": "#ff9d4d",
       "edited_date": "13 may 2026",
       "description": "<p>Durante la segunda semana de clases, por mera casualidad, fui a almorzar con una amiga, simplemente porque mi grupo actual estaba en la feria de servicios. Ella me dijo que no tenía donde sentarse, así que fue donde Pedro, un amigo de ambos, el cual estaba con otras chicas. Ambas chicas al verme sociable y divertido se presentaron: Karen y Sofía, de mi carrera, pero de tercer semestre. Rápidamente descubrimos cosas en común, especialmente Karen y yo, quien me dijo que comíamos igual de lento, y me propuso competir. Así que yo les dije que teníamos que almorzar algún día juntos y definirlo. María José y mi mejor amigo aparecieron también, y aunque María José trató de meter veneno, simplemente se fue ignorada. Karen me llevaba pareciendo súper linda desde hace varios semestres, la verdad desde segundo que la vi me pareció guapísima pero nunca habíamos hablado.</p><p>El lunes siguiente fui a almorzar con ambas pero se iban muy rápido, entonces tuve que comer solo. Sin embargo, definimos algo: el que perdiera la apuesta de comer más rápido le compraba un dulce al otro. Así que fui el martes, y allí sí almorzamos. Perdí la apuesta. Luego le compré el dulce a Karen, y tuve que irme a clases de baile. El jueves volvimos a almorzar, y esta vez gané yo. Ese día sí nos quedamos juntos todas las 2 horas de hueco.</p><p>Las semanas transcurrieron y la tradición de almorzar juntos martes y jueves se consolidó, aunque Karen no quiso seguir apostando bastante rápido. Incluso ella dijo que me empezaría a acompañar a mis clases de baile. Seguí teniendo paciencia e intentando que ella se sintiera cómoda y baje las defensas, pues a veces era como un gato.</p><p>Con el tiempo pareció que ella se alejaba, ya no tenía iniciativa, era menos disimulada hablando de otros hombres y empezó a ser muy grosera, me regañaba, gritaba, invadía mi espacio, me quería controlar.</p><p>Al inicio estuve muy desanimado con la actitud nueva de Karen, y me dejó con rabia porque sentía que estaba repitiendo la misma historia de siempre. Sin embargo, quise hacer algo diferente esta vez: decirle que me molestaba. Aunque al inicio no estaba muy convencido de que eso funcionara, decidí confrontarla. Ella me explicó que no era nada personal, pero de todas formas tuvimos una charla que aunque incómoda, me gustó. Al final no se lo tomó mal, incluso respondiéndome de broma \"Pues me aguantas\". Dos días pasaron y cuando la volví a ver, lejos de estar grosera otra vez o distante, había vuelto a estar más cerca de mí. Ese día me acompañó a desayunar sin peros incluso teniendo trabajos por hacer, cosa que nunca había hecho. Aunque unos amigos se me acercaron, ella se quedó a mi lado un rato y luego se fue a estudiar. En el almuerzo Sofía habló de otros hombres, y ella esta vez no le dio trascendencia, de hecho, parecía incómoda ante dicha mención. En la biblioteca hubo cercanía física, pues para sostener algo nos tuvimos que tocar las manos, y lejos de haber incomodidad, se sintió muy cómodo el momento. En el paradero también estuvo más cálida, y entonces por un segundo pensé que algo iba a darse.</p><p>Los días siguieron pasando, y lo que al inicio pareció prometedor, resultó no serlo tanto. Karen empezó a portarse como si le diera miedo imponerme límites y como consecuencia se volvió más distante. Finalmente, un día ocurrió algo que era cuestión de tiempo: ella habló con Sofía de otro hombre, y le empezó a preguntar a Pedro sobre él. Yo sentí un vacío bastante fuerte, pero me di cuenta de que ignoré algunas señales, como el hecho de que ella siempre dijo que una vez era amiga de alguien no podía verlo de otra forma o que si estaba interesada iba a ser directa. Entonces en medio del dolor me alejé y bloqueé a Sofía de Instagram. Con los días decidí que no valía la pena ser así y que yo ya no era ese hombre asustado. Le aclaré todo a Karen y le ofrecí disculpas por la actitud complicada. Ella dijo que estaba bien, pero me dijo que, en efecto, ella no podía ver a un amigo con otros ojos, resultando finalmente en una pregunta de mi parte: \"¿Entonces qué hacemos?\", a lo que ella contestó \"Tomemos distancia por un tiempo, y cuando te sientas listo para volver hazlo\". Como ya he visto antes, me he fortalecido. Esta vez obré bien, siendo fiel a lo que creo que es un amor real, aquel que surge de la amistad. Y me sentí muy orgulloso de mí y muy feliz de haber dado la cara.</p><p>Con el paso de los días, Karen empezó a mirarme con cara de desconsuelo y un poco desilusionada aparentemente, incluso viéndose triste cuando interactuó con las chicas a las que les gusto y apenada cuando estoy cerca, pero siento que es su responsabilidad, y realmente no me interesa hacer nada al respecto, ella verá qué hace con su arrepentimiento.</p>",
       "images": [],
-      "created_date": "13 may 2026"
+      "created_date": "13 may 2026",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-031",
       "date": "2026-05",
       "title": "Las dos chicas",
-      "category": "Intereses románticos",
+      "category": "Interés hacia mí",
       "color": "#27b45b",
       "edited_date": "25 may 2026",
       "description": "<p>Después de lo de Karen parece ser que mi vida amorosa se activó y ahora hay dos chicas a las que aparentemente les gusto: Luz. Tiene el humor igual de roto que yo, una edad similar y un tanto extraña pero muy divertida. He notado mucha química y complicidad entre nosotros y que el coqueteo discreto cada vez se vuelve menos discreto, pero el problema es que es amiga de Ana, otra chica a la que le gusto y que sí está muy metida. Tengo que fingir demencia cuando ambas están cerca a la vez y me está costando mantener el papel.</p><p>Ana. Se notó muy interesada en mí desde que me conoció por mis amigos. Al inicio no me gustó, pero su cariño y su personalidad me fueron atrayendo. Ella está muy atraída, incluso hoy nos besamos mucho. El problema es que tengo que decidir entre dos personas y aunque puede sonar súper increíble es desgastante y doloroso porque hay un corazón que saldrá herido y el que más me duele herir sin dudas es el suyo.</p>",
       "images": [],
-      "created_date": "25 may 2026"
+      "created_date": "25 may 2026",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-032",
       "date": "2026-06",
       "title": "Mitad de camino",
-      "category": "Eventos sociales",
+      "category": "Evento social",
       "color": "#ef4444",
       "edited_date": "18 jun 2026",
       "description": "<p>Este semestre llega a su fin. Normalmente los finales de semestre suelen ser una pesadilla para mí, pero esta vez no fue así. Todo cuarto semestre fue muy divertido y la pasé genial con mis amigos. Aprendí mucho, pasaron muchas cosas, y en general, creo que me fué bastante bien.</p><p>El amor tampoco se quedó atrás. Comprobé que, efectivamente, los rechazos ya no son un golpe para mí y la vida probó mi integridad poniéndome en frente a esas tres chicas, dilema que sigo resolviendo, pero la decisión ya fue tomada, me iré con Luz.</p><p>Ahora llega quinto semestre y no podría estar más emocionado, estoy a punto de cruzar la mitad de mi carrera. No sé cómo sentirme, porque por un lado sé que será un semestre inolvidable, pero por el otro no puedo evitar sentirme un poco abrumado. La EIA me ha cambiado la vida y creo que se ha vuelto mi segunda casa totalmente. Toda la gente, todos mis amigos, todo lo que he aprendido, y cómo la persona que más me ha marcado en mi vida vino de aquí, hacen que me cueste pensar en irme. Pero bueno, creo que los caminos se trazan por un motivo, y el mío es tan grande que, por loco que suene, no puedo quedarme atrapado en la mejor universidad del país.</p>",
       "images": [],
-      "created_date": "18 jun 2026"
+      "created_date": "18 jun 2026",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-mx4zgn99-s4fj",
       "date": "2026-09",
       "title": "Mis nuevas amigas",
-      "category": "Eventos sociales",
+      "category": "Evento social",
       "color": "#ef4444",
       "edited_date": "01 dic 2026",
       "description": "<p>Conocí mejor a las amigas de David. Como seguía siendo el alucinado más grande del pueblo, su buen trato me hizo sentir que era que les gustaba. Con el tiempo me di cuenta de que en realidad sólo eran amigas demasiado leales, y creo que no podría estar más feliz de tenerlas. </p><p>Un evento, una tristeza, lo que sea, ellas están ahí para mí, y lo aprecio de una forma que pocos pueden imaginar.</p><p></p>",
       "images": [],
-      "created_date": "01 dic 2026"
+      "created_date": "01 dic 2026",
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
     },
     {
       "id": "evt-mx4zlcna-jpla",
       "date": "2026-10",
       "title": "¿Es esto lo que buscabas, Jose?",
-      "category": "Intereses románticos",
+      "category": "Interés hacia mí",
       "color": "#27b45b",
-      "edited_date": "01 dic 2026",
-      "description": "<p>Isabel volvió diciendo que estaba muy arrepentida y me quería. Para mi ego eso fue como combustible de cohetes. Vamos, ¿qué podía decir?</p><blockquote><p>Isabel se arrepintió, ahora sólo había tres personas que de verdad me habían rechazado</p></blockquote><p>Ese era mi tonto razonamiento al respecto jajaja. Pero no, no se trata de eso, nunca se trató de eso.</p><p>Isabel no había cambiado, y lo sabía, pero decidí quedarme para vengarme. Ella me empezó a hacer a un lado muy rápido, y yo mismo alejé a mis amigas por ella, porque su estupidez la hacía describirlas como \"perras en celo\". Luego, con el tiempo, le dije todo lo que alguna vez quise decirle. Pero no me sentí mejor, al ver el profundo golpe de realidad que tuvo y cómo le afectó, me sentí un idiota.</p>",
+      "created_date": "01 dic 2026",
+      "edited_date": "02 dic 2026",
+      "description": "<p>Isabel volvió diciendo que estaba muy arrepentida y me quería. Para mi ego eso fue como ganar el mundial. Vamos, ¿qué podía decir?</p><blockquote><p>Isabel se arrepintió, ahora sólo había cuatro personas que de verdad me habían rechazado</p></blockquote><p>Ese era mi tonto razonamiento al respecto jajaja. Pero no, no se trata de eso, nunca se trató de eso.</p><p>Isabel no había cambiado, y lo sabía, pero decidí quedarme para vengarme. Ella me empezó a hacer a un lado muy rápido, y yo mismo alejé a mis amigas por ella, porque su estupidez la hacía describirlas como \"perras en celo\". Luego, con el tiempo, le dije todo lo que alguna vez quise decirle. Pero no me sentí mejor, al ver el profundo golpe de realidad que tuvo y cómo le afectó, me sentí un idiota.</p>",
       "images": [],
-      "created_date": "01 dic 2026"
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": true
     },
     {
       "id": "evt-mx50naat-j8e0",
@@ -946,376 +1011,66 @@
       "created_date": "01 dic 2026",
       "edited_date": "01 dic 2026",
       "description": "<p>Mis amigas e Isabel me hicieron darme cuenta de que el amor nunca se trató de una meritocracia y que el qué tan guapo eres es lo de menos, porque ni las mismas personas que emiten ese juicio están seguras de su validez. Pero eso es lo de menos, creo que dejé de tener la realidad tan alterada. La verdad es:</p><ul><li><p>Nunca le gusté a Luz y a Valeria. Sólo lo dije porque necesitaba ser deseado y con Ana no me bastaba. ¿Sucio?, sí. ¿Tonto?, también. Luz sólo me coqueteó porque ella necesitaba validación igual, y Valeria sólo era amable porque me quiere. Ana pudo seguir adelante y ser novia de Miguel, un caballero, a decir verdad. Me alegro mucho por ellos.</p></li><li><p>Mi propósito no es ser un <em>sex icon</em>. Creía que tenía que serlo, que tenía que estar validando o calificando todo lo que hacía como si vivir fuera un hito que me acercaba. Descubrí que si quiero ser amado por alguien debía dejar de invertir en mi apariencia y empezar a invertir mi tiempo, paciencia y constancia en esa persona.</p></li><li><p>Que no le guste a alguien no me hace más o menos feo, o me resta valor. Simplemente es un reflejo de compatibilidad. Tal vez en medio de esconder mi corazón tras mis espinas, poca gente ve quién soy, y quedan con alguien vanidoso y poco interesante.</p></li><li><p>La grandilocuencia no hace las cosas más reales. Que todo lo quiera pintar como grandeza, mentir porque no soportaba mi realidad no hacía que algo como hablarle a una mujer se volviera una novela de tragedia griega.</p></li><li><p>Eileen no es mi alma gemela, ni es una musa, ni mi herida fundacional, ni las mil y un cosas que me dije, tampoco es un problema que haya que superar. Eileen es una persona muy buena que quiso mostrármelo, y simplemente por mi etapa de dolor no pude recibirla. Eso no implica que sea la única persona que va a quererme, y tampoco la única que va a elegirme, implica que simplemente ella es igual de humana que yo y se fue porque no podía soportar mi situación. Y no sólo aplica para ella, aplica para todas. Ellas no son el problema, el problema era creer con tanta fuerza que una pareja se conseguía impresionando chicas, porque creía que el típico \"que lindo es\" era la clave de todo. Pero no, elogiar el atractivo de alguien no lo hace memorable, sólo lo hace alguien con un rasgo particular sobresaliente.</p></li><li><p>Nunca supe si Karen se arrepintió, y en el momento en el que escribí semejante mamada ella ni siquiera había dado rasgos grandes de arrepentimiento. Si la persona que escribió eso viera sus comportamientos posteriores (miradas casuales constantes, nada concluyente), creería que ella se iba a casar conmigo. Y el hecho de que le haya prometido volver y nunca lo haya hecho también es de mal gusto, porque sea como amigo o no, ella probablemente me esperó y respondí con frialdad y orgullo. Decidí disculparme, con la esperanza de que lo vea. No busco que conteste, probablemente no lo haga, pero al menos que lo vea. Este fue mi mensaje:</p><blockquote><p>[7:25 p. m., 30/11/2026] Jose ★: Hola Karen. Espero que estés súper</p><p>[7:25 p. m., 30/11/2026] Jose ★: Hablas con Jose, el de la universidad</p><p>[7:25 p. m., 30/11/2026] Jose ★: Quería escribirte porque la verdad reconozco que no cumplí con mi promesa de volver. La última vez que hablamos, tú me dijiste que podía volver cuando me sintiera listo</p><p>[7:26 p. m., 30/11/2026] Jose ★: Y bueno, probablemente no le diste mayor importancia a esa conversación, pero siento que mi palabra vale lo suficiente como para al menos ofrecer disculpas</p><p>[7:26 p. m., 30/11/2026] Jose ★: Así que quería pedirte perdón por no volver y por cómo mis palabras difirieron de mis actos. Si no tenía la capacidad de cumplir esa promesa no debí haberla hecho en primer lugar</p></blockquote></li></ul><ul><li><p>No amo al mundo de la forma que puse ahí. Lo amo aunque me haga dar una ira horrible con el fastidio de la gente y sus injusticias. Me gustaría hacer algo por él aunque tenga días donde me gustaría callarle la jeta a la señora fastidiosa que se sube al bus, echar a los ruidosos del metro o maldecir a la ciudad porque la lluvia inunda sus calles.</p></li><li><p>María José no es mi archienemiga. Eso es ridículo. Simplemente es una persona rota, como todos. Que Samuel sea así conmigo no es culpa de ella, es elección de él, y tampoco lo quería aceptar, siempre le atribuía las cosas malas de la gente a terceros cuando me importaban mucho, pero Samuel hizo su elección. María José ni me odia, probablemente quisiera que volviéramos a ser amigos, que yo no esté de acuerdo por sus acciones es lógico, pero no la hace odiosa, y todas las veces que ha intentado acercarse me lo demuestran.</p></li></ul><ul><li><p>Esta gráfica no es un tracker, es un diario. Y en un diario no te presionas. Por eso mis eventos ya no son grandeza, perfección o tonterías, son en realidad un simple recordatorio de que soy humano.</p></li></ul><p>Estoy tranquilo, tengo un círculo bonito y me respetan porque me ven y no porque busco dar miedo. Trato de construir cosas paso a paso en lo romántico, viendo que la vida que quiero esté reflejada en lo que hago y vivo y no en la exagerada grandilocuencia de la ensoñación. Esa ensoñación la he trasladado a mis sueños, mi ambición para ser el mejor empresario que pueda ser y ayudar al mundo con mis inventos.</p><p>Cuando dejé de gritarle a la gente que era alguien, irónicamente empecé a sentirme alguien.</p><p></p>",
+      "images": [],
+      "isFuture": false,
+      "futureDescription": "<p></p>",
+      "hasBeenEdited": false
+    },
+    {
+      "id": "evt-mx6fv8jd-4sym",
+      "date": "2029-01",
+      "title": "El egreso",
+      "category": "Cambio de etapas",
+      "color": "#dea0f3",
+      "isFuture": true,
+      "hasBeenEdited": true,
+      "created_date": "02 dic 2026",
+      "edited_date": "02 dic 2026",
+      "description": "<p></p>",
+      "futureDescription": "<p>El día que me graduaré de Ingeniería Mecatrónica.</p>",
       "images": []
-    }
-  ],
-  "characters": [
-    {
-      "id": "char-mx54fct8-1b3f",
-      "name": "Josuke Higashikata",
-      "source": "JoJo's Bizarre Adventure",
-      "sourceType": "image",
-      "sourceLogo": "https://logos-world.net/wp-content/uploads/2022/01/Jojos-Bizarre-Adventure-Emblem.png",
-      "image": "/uploads/1796164114078-7e61bb86-Josuke-Higashikata-recorte.jpg",
-      "description": "<p>Cuando iba a empezar a ver JoJo's hace casi 5 años, vi la portada de Diamond is Unbreakable pensé:</p><blockquote><p>Ese tipo se ve todo raro con ese corte... ¿Qué carajos es esto?</p></blockquote><p>No tenía ni idea de que estaba viendo a mi futuro personaje favorito.</p><p>El motivo por el que adoro a Josuke es porque lo admiro demasiado. Es un sujeto que tiene un corazón demasiado grande y que siempre siempre estará ahí para quienes le importan, independientemente de si está de mal genio o si no quiere saber nada de nadie. Se peina como el hombre que le salvó la vida y lo honra cada día con cuánto le enfurece que le hablen de su peinado. Está dispuesto a arriesgar su vida con tal de reparar lo que sea necesario con Crazy Diamond, y hace amigos por todo Morioh, en lugar de enemigos. Incluso Rohan, que no le cae tan bien, en el fondo lo cuida y lo quiere.</p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
     },
     {
-      "id": "char-mx58uczh-etrs",
-      "name": "Leon Kennedy",
-      "source": "Resident Evil",
-      "sourceType": "image",
-      "sourceLogo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/83/Resident_Evil_logo.svg/1920px-Resident_Evil_logo.svg.png?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
-      "image": "/uploads/1796162611512-f8520d7c-personaje-recorte.jpg",
-      "description": "<p>Leon al inicio me gustaba como personaje porque bueno... el sujeto le da patadas a todo lo que se mueva y puede hacerle parry a un cohete. Desde que tenía 9 años que conocí la saga, él siempre me parecía súper genial.</p><p>Pero claro, fui creciendo y entendiendo que Leon cargaba con la culpa de aquel 30 de septiembre, quedándose con las ganas de hacer más por Racoon City. Que en cada viaje que da deja todo lo que un hombre puede dejar para asegurarse que esta vez si pueda salvar a las personas. Es temerario, ingenioso y se mete en la boca del lobo con tal de poder salvar una vida. Algún día espero tener la mitad de la valentía y la terquedad para ayudar a los demás de Leon, pero también alguito de sus backflips, jaja.</p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
+      "id": "evt-mx6izo2g-ew13",
+      "date": "2026-12",
+      "title": "20 vueltas al sol",
+      "category": "Cambio de etapas",
+      "color": "#dea0f3",
+      "isFuture": false,
+      "hasBeenEdited": true,
+      "created_date": "02 dic 2026",
+      "edited_date": "04 dic 2026",
+      "description": "<p>Hoy pasaron muchas cosas. Mi celebración, dos días después de mi cumpleaños, fue la más especial en mucho tiempo.</p><p>Al inicio llegaron dos amigas, y bueno, fue incómodo. No me había duchado, mis padres estaban molestos, y todo parecía que iba a ser un desastre. Decidí intentarlo, decidí jugármela, les dije que me ducharía e iría abajo. Fui, y decidí ir donde mis abuelos. Fue divertido, vimos Crepúsculo y aunque fue muy rara la película estuvo bastante divertido el momento. Luego fuimos a mi casa, llegaron más amigos y nos divertimos mucho. 5 de los 7 amigos que invité llegaron, y para mí fue suficiente.</p><p>Y no sólo se quedó ahí. Alguien contestó, luego de varios días:</p><blockquote><p>[8:45 p. m., 4/12/2026] Karen: Hola Jose, espero que tú también estés muy bien, no te preocupes por eso que pues cada quien siguió su camino y no te tomes tan a pecho lo de la promesa, simplemente las cosas sucedieron así</p></blockquote><p>Yo vi a otra Eileen en ese momento: muchos silencios no resueltos y muchas cosas no dichas. Sentí que podía cometer la peor cagada de la vida, pero elegí hacer algo que jamás había hecho: buscar ir tras lo que me importa, por más lejano que se vea.</p><blockquote><p>[10:04 p. m., 4/12/2026] Jose ★: Lo sé, tal vez no era necesario porque sé la persona que eres, pero precisamente por eso te lo dije. Eres alguien genuina, que en mi opinión tiene muchas virtudes y cosas bonitas para dar. Y yo quisiera que nos diéramos una segunda chance, olvidando el pasado y aprendiendo de él, pero creo que quien decide eso eres tú</p></blockquote><p>Y es que desde mi punto de vista, Karen ha sido una constante oportunidad de no repetir esos errores que cometí con Eileen. La tomé, y no importa lo que pase, estoy feliz de ello.</p><p>Hoy le agradezco a Dios por mis amigos, mi familia y mi cumpleaños.</p>",
+      "futureDescription": "<p>Aunque hoy cumplí 20, no daré detalles aún. Mi celebración es en dos días.</p>",
+      "images": []
     },
     {
-      "id": "char-mx54azsl-i4ev",
-      "name": "Cinnamoroll",
-      "source": "Sanrio",
-      "sourceType": "image",
-      "sourceLogo": "https://static.wikia.nocookie.net/hellokitty/images/f/f6/Sanrio_logo.png/revision/latest?cb=20230707124943",
-      "image": "https://i.pinimg.com/1200x/df/68/77/df68775e30ae22296624967033b0ce15.jpg",
-      "description": "<p>Cinnamoroll acabó siendo muy entrañable para mí sin pensarlo. Al inicio me empezó a gustar porque era de los pocos personajes hombres de Sanrio y le gustaba el azul claro como a mí. Pero con el tiempo y viendo los videos de Sanrio o los detalles del personaje me encantó.</p><p>Él siempre sabe que decir para hacerte reir, siempre está pendiente de sus amigos y listo para saludarlos con toda esa calidez que tanto lo caracteriza. Considero que su amabilidad, ternura y alegría ante cualquier situación son algo entrañable, admirable y que me gustaría poder alcanzar algún día.</p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
-    },
-    {
-      "id": "char-mx59u7gb-tslx",
-      "name": "Shrek",
-      "source": "Shrek",
-      "sourceType": "image",
-      "sourceLogo": "https://static.wikia.nocookie.net/dei8941/images/a/a1/Shrek_-_Logo_%28Ingl%C3%A9s%29.png/revision/latest?cb=20210816201603&path-prefix=es",
-      "image": "https://i.pinimg.com/736x/d7/a0/c3/d7a0c3df4b6373a4d9517d509fba8b21.jpg",
-      "description": "<p>Shrek siempre me encantó, era gracioso y muy ridículo. Me he visto tanto sus películas que sólo me dan ganas de verlas otras 500 veces.</p><p>El ogro es diferente a los demás, tiene ese lugar en mi corazón porque al igual que yo en muchas épocas, siempre creí que mi problema era que no tenía lo que se necesitaba para agradar a los demás y estaba condenado a la soledad. Pero así como él, descubriría que nunca se trató de eso, sino de tener paciencia, sacrificio y amor por quienes nos importan y mostrar nuestro lado más humano. Shrek es sin duda un personaje con el que me identifico demasiado, porque ambos descubrimos que independientemente de qué creamos proyectar, la gente valiosa no nos ama por tener más virtudes, sino por ser nosotros.</p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
-    },
-    {
-      "id": "char-mx54n3qs-gc9p",
-      "name": "Gustave",
-      "source": "Clair Obscur: Expedition 33",
-      "sourceType": "image",
-      "sourceLogo": "/uploads/1796156009124-9198ab15-logo-recorte.png",
-      "image": "https://i.pinimg.com/1200x/1c/90/95/1c9095f8a9f8cdadacbd7d93eded9b71.jpg",
-      "description": "<p>Empecé jugando Expedition 33 un poco de mala gana porque quería saber cómo carajos le habían dado tantos premios en los GOTY. Me calló la boca tanto que acabé creyendo que se merecía más.</p><p>Pero especialmente Gustave. Pasó toda su vida preparándose para la expedición, entrenó y llenó de esperanza a los que seguían después \"<em>Those who come after</em>\" y se despidió de su Sophie para partir. Un líder excepcional que a pesar de que Renoir hubiese masacrado a toda su expedición apenas abordaron decidió no rendirse y seguir sólo para salvar a Lumière. Que incluso en el mismo universo de Expedition 33 sea una simple pintura no lo hace ni una milésima menos honorable. Es el tipo de grandeza que aspiro a tener.</p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
-    },
-    {
-      "id": "char-mx59h3bv-i2x7",
-      "name": "Zeke Landon",
-      "source": "Manifiesto",
-      "sourceType": "image",
-      "sourceLogo": "https://upload.wikimedia.org/wikipedia/commons/3/32/Manifest_%28Jeff_Rake_Productions_TV_series%29_text_logo.webp?utm_source=es.wikipedia.org&utm_campaign=index&utm_content=original",
-      "image": "https://i.pinimg.com/1200x/74/71/78/747178e0ebf8cc38dd75f56fe9fa45fe.jpg",
-      "description": "<p>Nunca pensé que ese molesto llamado compartido de Michaela de \"encuéntrala\" iba a traer al que sería el mejor personaje de la serie por goleada.</p><p>Zeke es un hombre que carga con una enorme culpa por lo de su hermana, pero que nunca deja de reconstruirse. Aunque su dolor es grande, aprende a integrarlo y aceptarlo, a diferencia de Michaela con Evie, que a cada rato se anda culpando otra vez. Y eso habla de su grandeza, convierte su dolor en un motor para poder salir corriendo a ayudar a quien pueda, sea que pueda literalmente morir congelado o de cáncer. No importa dónde ni cuándo, él logra traer luz en medio de su oscuridad y sigue los llamados como mandamientos. Así le trajo luz también a muchos cuando fue terapeuta, a pesar de que no hubiera salido bien. Zeke es increíble, y sinceramente, su resiliencia es algo que admiraré siempre.</p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
-    },
-    {
-      "id": "char-mx589kgo-76a0",
-      "name": "Jonathan Joestar",
-      "source": "JoJo's Bizarre Adventure",
-      "sourceType": "image",
-      "sourceLogo": "https://logos-world.net/wp-content/uploads/2022/01/Jojos-Bizarre-Adventure-Emblem.png",
-      "image": "/uploads/1796161641425-f09d9098-Jonathan-Joestar-recorte.jpg",
-      "description": "<p>Hoy en día la caballerosidad está siendo olvidada, así como el honor. No es raro ver a un patán machista o a los llamados princesos. Para mí también era algo nuevo cuando tenía 15 años, pero empezar JoJo's con Jonathan fue sin duda magnífico.</p><p>Jonathan Joestar demuestra que ser caballero no implica ser un robot. Él nunca pierde esas conductas que su padre criticaba, así como tampoco pierde su gran corazón, pero sigue siendo un caballero, es que es más, le queda pequeño el título. Ama y perdona hasta a sus enemigos y sólo lucha por los suyos y por proteger. No importa quién seas, probablemente Jonathan siempre te deseará lo mejor. Es simplemente envidiable y casi que utópico, pero eso es lo que lo hace tan grande. De los personajes que más me han influido positivamente, sin dudas.</p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
-    },
-    {
-      "id": "char-mx54q29w-be9p",
-      "name": "Patrick Jane",
-      "source": "El mentalista",
-      "sourceType": "image",
-      "sourceLogo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1a/The_Mentalist_logo.svg/3840px-The_Mentalist_logo.svg.png?utm_source=es.wikipedia.org&utm_campaign=index&utm_content=thumbnail",
-      "image": "/uploads/1796161885204-e8546949-Patrick-Jane-recorte.jpg",
-      "description": "<p>Jane es el único sujeto que desearía poder poner más alto pero que se topa con personajes que se ganaron mi corazón un poquitito más que él, aunque lo adoro.</p><p>Su inteligencia y su capacidad de leer hasta al más cerrado como un libro son admirables, y su persecución hacia Red John es muy buena y satisfactoria. Sin embargo, lo que me atrapa de Jane es que descubre que su corazón no está envenenado. Primero lo hace quedándose con el CBI a pesar de tener la información, porque le gusta eso de ayudar y divertirse en el camino. Y luego volviendo al FBI para seguir ayudando pero no sin antes ir por Lisbon. Y es que Lisbon le demuestra que él no murió con Angela y Charlotte, sino que renació. Y ver cómo el hombre aparentemente indiferente con los demás va ayudando más y más poco a poco y amando a alguien nuevo es simplemente fantástico.</p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
-    },
-    {
-      "id": "char-mx585vhv-x2ma",
-      "name": "Maomao",
-      "source": "Los Diarios de la Boticaria",
-      "sourceType": "image",
-      "sourceLogo": "https://occ-0-2794-2218.1.nflxso.net/dnm/api/v6/S4oi7EPZbv2UEPaukW54OORa0S8/AAAABdriwCBZ4O3NWzie9vzwytIJT8dID9XAIpFq4OEDDGLRY5LMjNHsVVxjafuPIAlko4Mx6u5UH6kqzSpnuq0pkvCY-iOtQqPA31A.png?r=8e1",
-      "image": "/uploads/1796161469102-7e8385c8-Maomao-recorte.jpg",
-      "description": "<p>Los Diarios de la Boticaria me fueron recomendados por una persona con la que ni siquiera hablo ya: Carolina. Y de todas formas, aunque ella se haya ido, me dejó una de las mejores recomendaciones que me han hecho en mucho tiempo. La serie es como una telenovela trasladada a la antigua China, y me encanta. No hay momento del drama con Maomao que no me guste: las concubinas, Jinshi, su regreso voluntario, el regreso de su padre adoptivo al palacio o que el insufrible de Lakan sea su padre biológico.</p><p>Pero Maomao me encanta en especial porque es la típica chica que se hace la digna, o eso parece, pero en el fondo tiene un gran corazón y usa su astucia para ayudar sin pedir nada a cambio, como cuando trató de ayduar a Gyokuyou anónimamente y le salió mal. Su humor, su personalidad de gato y su nobleza que tanto le gusta ocultar la hacen un personaje completamente especial y memorable.</p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
-    },
-    {
-      "id": "char-mx58of2n-m9pl",
-      "name": "Hornet",
-      "source": "Hollow Knight: Silksong",
-      "sourceType": "image",
-      "sourceLogo": "https://static.wikia.nocookie.net/logopedia/images/1/1a/HK-Silksong_logo.png/revision/latest?cb=20190219092250",
-      "image": "/uploads/1796162334282-0c237371-personaje-recorte.jpg",
-      "description": "<p>Si Jonathan es un caballero, Hornet es una dama. Y es que no le basta con proteger una tierra, protege sus dos tierras natales: Pharloom y Hallownest.</p><p>Me parece increíble esa capacidad de detenerse, disfrutar del momento, y seguir. El mundo puede estar colapsando, pero si ella se quiere relajar en una banca, ayudar a los aldeanos de Campanilla, ayudar a los bichos en su caravana o tomarse un descanso en el jacuzzi lo hará. Pero sin dudas, lo mejor es su capacidad de perdonar, honrar sus raíces y ayudar a quienes sólo están en una situación complicada. No es una asesina despiadada, es una princesa que sabe cuándo debe pelear y cuándo debe perdonar, que nunca olvida que es una tejedora entrenada por la reina de las avispas y lo porta con la sutileza de quien puede plantarle cara al vacío sin miedo.</p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
-    },
-    {
-      "id": "char-mx59di7i-i22s",
-      "name": "Okuyasu Nijimura",
-      "source": "JoJo's Bizarre Adventure",
-      "sourceType": "image",
-      "sourceLogo": "https://logos-world.net/wp-content/uploads/2022/01/Jojos-Bizarre-Adventure-Emblem.png",
-      "image": "/uploads/1796163504744-7ffdeab1-personaje-recorte.jpg",
+      "id": "evt-mx6neuqa-3zk7",
+      "date": "2028-07",
+      "title": "La supernova ha estallado",
+      "category": "Evento social",
+      "color": "#ef4444",
+      "isFuture": true,
+      "hasBeenEdited": false,
+      "created_date": "02 dic 2026",
+      "edited_date": "",
       "description": "<p></p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
+      "futureDescription": "<p>El día que fundaré mi empresa.</p>",
+      "images": []
     },
     {
-      "id": "char-mx5808m3-6n42",
-      "name": "Ebenezer Scrooge",
-      "source": "Los Fantasmas de Scrooge",
-      "sourceType": "image",
-      "sourceLogo": "https://image.tmdb.org/t/p/original/aIeqod6au0gU6FfhcuY8D7Yf1Ym.png",
-      "image": "https://rodolfocruz.com/wp-content/uploads/2019/12/kisspng-ebenezer-scrooge-a-christmas-carol-ghost-of-christ-5ae68cb816d984.6262849115250587440936.png",
-      "description": "<p></p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
-    },
-    {
-      "id": "char-mx59zoi3-dm3s",
-      "name": "Kratos",
-      "source": "God of War",
-      "sourceType": "image",
-      "sourceLogo": "https://upload.wikimedia.org/wikipedia/en/b/b5/God_of_War_%28Norse%29_logo.png?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
-      "image": "https://i.pinimg.com/1200x/a5/f2/fb/a5f2fb9f780595e3266b66c7d625a98a.jpg",
-      "description": "<p></p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
-    },
-    {
-      "id": "char-mx58kyab-c9tw",
-      "name": "Lee Everett",
-      "source": "The Walking Dead",
-      "sourceType": "image",
-      "sourceLogo": "https://upload.wikimedia.org/wikipedia/en/9/94/The_walking_dead_telltale_game_series_logo.png?utm_source=en.wikipedia.org&utm_campaign=index&utm_content=original",
-      "image": "https://cdn.costumewall.com/wp-content/uploads/2017/10/lee-everett.jpg",
-      "description": "<p></p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
-    },
-    {
-      "id": "char-mx53of10-x4rg",
-      "name": "Arthur Morgan",
-      "source": "Red Dead Redemption 2",
-      "sourceType": "image",
-      "sourceLogo": "https://upload.wikimedia.org/wikipedia/commons/2/22/Red_Dead_Redemption_2_Logo.png?utm_source=es.wikipedia.org&utm_campaign=index&utm_content=original",
-      "image": "/uploads/1796155325148-780cf0b9-Arthur-Morgan-recorte.jpg",
-      "description": "<p></p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
-    },
-    {
-      "id": "char-mx54rny4-g5oa",
-      "name": "Teresa Lisbon",
-      "source": "El Mentalista",
-      "sourceType": "image",
-      "sourceLogo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1a/The_Mentalist_logo.svg/3840px-The_Mentalist_logo.svg.png?utm_source=es.wikipedia.org&utm_campaign=index&utm_content=thumbnail",
-      "image": "https://i.pinimg.com/736x/72/31/f3/7231f37148dbd3902c70d04fca5e0d57.jpg",
-      "description": "<p></p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
-    },
-    {
-      "id": "char-mx5a5kvn-5fwy",
-      "name": "Tony Stark",
-      "source": "Universo Cinematográfico de Marvel (MCU)",
-      "sourceType": "image",
-      "sourceLogo": "https://upload.wikimedia.org/wikipedia/commons/1/1a/Marvel_Cinematic_Universe.png?utm_source=es.wikipedia.org&utm_campaign=index&utm_content=thumbnail_unscaled",
-      "image": "https://static.wikia.nocookie.net/marvelcinematicuniverse/images/9/9d/Iron_Man_Infobox.jpg/revision/latest/thumbnail/width/360/height/450?cb=20240802142023",
-      "description": "<p></p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
-    },
-    {
-      "id": "char-mx5ab11m-50zm",
-      "name": "Son Gokú",
-      "source": "Dragon Ball",
-      "sourceType": "image",
-      "sourceLogo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7d/Dragon_Ball_manga_1st_Japanese_edition_logo.svg/1920px-Dragon_Ball_manga_1st_Japanese_edition_logo.svg.png?utm_source=es.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
-      "image": "/uploads/1796165203901-6d13a5ce-Son-Gok-recorte.jpg",
-      "description": "<p></p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
-    },
-    {
-      "id": "char-mx5a1y3e-cb4w",
-      "name": "Steve",
-      "source": "Minecraft",
-      "sourceType": "image",
-      "sourceLogo": "https://upload.wikimedia.org/wikipedia/commons/8/84/Minecraft_Logo_%28higher_quality%29.png?utm_source=es.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled",
-      "image": "/uploads/1796164645075-8382c7ec-personaje-recorte.jpg",
-      "description": "<p></p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
-    },
-    {
-      "id": "char-mx58d0n7-jpla",
-      "name": "Madeleine Hightower",
-      "source": "El mentalista",
-      "sourceType": "image",
-      "sourceLogo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1a/The_Mentalist_logo.svg/3840px-The_Mentalist_logo.svg.png?utm_source=es.wikipedia.org&utm_campaign=index&utm_content=thumbnail",
-      "image": "https://i.pinimg.com/474x/93/1b/54/931b54712e7472da4c60fefd8aa2c3c3.jpg",
-      "description": "<p></p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
-    },
-    {
-      "id": "char-mx59jfwm-jgy4",
-      "name": "Verso",
-      "source": "Clair Obscur: Expedition 33",
-      "sourceType": "image",
-      "sourceLogo": "/uploads/1796156009124-9198ab15-logo-recorte.png",
-      "image": "/uploads/1796163781696-bca68b54-personaje-recorte.jpg",
-      "description": "<p></p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
-    },
-    {
-      "id": "char-mx596c9f-pv2u",
-      "name": "Ish",
-      "source": "The Last of Us - Part I",
-      "sourceType": "image",
-      "sourceLogo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/77/The_Last_of_Us_Part_I_logo.svg/1280px-The_Last_of_Us_Part_I_logo.svg.png?utm_source=es.wikipedia.org&utm_campaign=index&utm_content=thumbnail",
-      "image": "https://preview.redd.it/can-we-talk-about-ish-v0-3qcqn1mqrvia1.jpg?auto=webp&s=4fc8cc8c776721055823f24a943db60aee033d95",
-      "description": "<p></p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
-    },
-    {
-      "id": "char-mx59wz9o-ul0w",
-      "name": "Merlín",
-      "source": "Merlín",
-      "sourceType": "image",
-      "sourceLogo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c6/Merlin_logo.svg/1920px-Merlin_logo.svg.png?utm_source=es.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail",
-      "image": "/uploads/1796164413317-0ba1fc2a-Merl-n-recorte.jpg",
-      "description": "<p></p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
-    },
-    {
-      "id": "char-mx58764j-d230",
-      "name": "Xiaolan",
-      "source": "Los Diarios de la Boticaria",
-      "sourceType": "image",
-      "sourceLogo": "https://occ-0-2794-2218.1.nflxso.net/dnm/api/v6/S4oi7EPZbv2UEPaukW54OORa0S8/AAAABdriwCBZ4O3NWzie9vzwytIJT8dID9XAIpFq4OEDDGLRY5LMjNHsVVxjafuPIAlko4Mx6u5UH6kqzSpnuq0pkvCY-iOtQqPA31A.png?r=8e1",
-      "image": "https://static.wikia.nocookie.net/kusuriya-no-hitorigoto/images/5/50/Xiaolan_%28Anime%29.png/revision/latest?cb=20231209215856",
-      "description": "<p></p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
-    },
-    {
-      "id": "char-mx58bw04-c27p",
-      "name": "J.J. LaRoche",
-      "source": "El mentalista",
-      "sourceType": "image",
-      "sourceLogo": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1a/The_Mentalist_logo.svg/3840px-The_Mentalist_logo.svg.png?utm_source=es.wikipedia.org&utm_campaign=index&utm_content=thumbnail",
-      "image": "https://preview.redd.it/why-does-j-j-laroche-get-so-much-hate-from-the-team-he-v0-h46wrnaddsbh1.jpeg?width=640&crop=smart&auto=webp&s=515c74f045bf28be181512189bc1b9fd9327b72a",
-      "description": "<p></p>",
-      "created_date": "01 dic 2026",
-      "edited_date": "01 dic 2026"
-    }
-  ],
-  "franchiseLogos": [
-    {
-      "id": "logo-1-mx55374o",
-      "name": "JoJo's Bizarre Adventure",
-      "url": "https://logos-world.net/wp-content/uploads/2022/01/Jojos-Bizarre-Adventure-Emblem.png"
-    },
-    {
-      "id": "logo-2-mx55374o",
-      "name": "Sanrio",
-      "url": "https://static.wikia.nocookie.net/hellokitty/images/f/f6/Sanrio_logo.png/revision/latest?cb=20230707124943"
-    },
-    {
-      "id": "logo-3-mx55374o",
-      "name": "El mentalista",
-      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1a/The_Mentalist_logo.svg/3840px-The_Mentalist_logo.svg.png?utm_source=es.wikipedia.org&utm_campaign=index&utm_content=thumbnail"
-    },
-    {
-      "id": "logo-4-mx55374o",
-      "name": "Clair Obscur: Expedition 33",
-      "url": "/uploads/1796156009124-9198ab15-logo-recorte.png"
-    },
-    {
-      "id": "logo-5-mx55374o",
-      "name": "Red Dead Redemption 2",
-      "url": "https://upload.wikimedia.org/wikipedia/commons/2/22/Red_Dead_Redemption_2_Logo.png?utm_source=es.wikipedia.org&utm_campaign=index&utm_content=original"
-    },
-    {
-      "id": "logo-mx5808m3-137b",
-      "name": "Los Fantasmas de Scrooge",
-      "url": "https://image.tmdb.org/t/p/original/aIeqod6au0gU6FfhcuY8D7Yf1Ym.png"
-    },
-    {
-      "id": "logo-mx585vhv-a4ho",
-      "name": "Los Diarios de la Boticaria",
-      "url": "https://occ-0-2794-2218.1.nflxso.net/dnm/api/v6/S4oi7EPZbv2UEPaukW54OORa0S8/AAAABdriwCBZ4O3NWzie9vzwytIJT8dID9XAIpFq4OEDDGLRY5LMjNHsVVxjafuPIAlko4Mx6u5UH6kqzSpnuq0pkvCY-iOtQqPA31A.png?r=8e1"
-    },
-    {
-      "id": "logo-mx58kyab-iwu6",
-      "name": "The Walking Dead",
-      "url": "https://upload.wikimedia.org/wikipedia/en/9/94/The_walking_dead_telltale_game_series_logo.png?utm_source=en.wikipedia.org&utm_campaign=index&utm_content=original"
-    },
-    {
-      "id": "logo-mx58of2n-qknj",
-      "name": "Hollow Knight: Silksong",
-      "url": "https://static.wikia.nocookie.net/logopedia/images/1/1a/HK-Silksong_logo.png/revision/latest?cb=20190219092250"
-    },
-    {
-      "id": "logo-mx58uczh-21ii",
-      "name": "Resident Evil",
-      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/8/83/Resident_Evil_logo.svg/1920px-Resident_Evil_logo.svg.png?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
-    },
-    {
-      "id": "logo-mx596c9f-ixbn",
-      "name": "The Last of Us - Part I",
-      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/77/The_Last_of_Us_Part_I_logo.svg/1280px-The_Last_of_Us_Part_I_logo.svg.png?utm_source=es.wikipedia.org&utm_campaign=index&utm_content=thumbnail"
-    },
-    {
-      "id": "logo-mx59h3bv-mgwq",
-      "name": "Manifiesto",
-      "url": "https://upload.wikimedia.org/wikipedia/commons/3/32/Manifest_%28Jeff_Rake_Productions_TV_series%29_text_logo.webp?utm_source=es.wikipedia.org&utm_campaign=index&utm_content=original"
-    },
-    {
-      "id": "logo-mx59u7gb-qtfy",
-      "name": "Shrek",
-      "url": "https://static.wikia.nocookie.net/dei8941/images/a/a1/Shrek_-_Logo_%28Ingl%C3%A9s%29.png/revision/latest?cb=20210816201603&path-prefix=es"
-    },
-    {
-      "id": "logo-mx59wz9o-h737",
-      "name": "Merlín",
-      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c6/Merlin_logo.svg/1920px-Merlin_logo.svg.png?utm_source=es.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
-    },
-    {
-      "id": "logo-mx59zoi3-227n",
-      "name": "God of War",
-      "url": "https://upload.wikimedia.org/wikipedia/en/b/b5/God_of_War_%28Norse%29_logo.png?utm_source=en.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled"
-    },
-    {
-      "id": "logo-mx5a1y3e-4q36",
-      "name": "Minecraft",
-      "url": "https://upload.wikimedia.org/wikipedia/commons/8/84/Minecraft_Logo_%28higher_quality%29.png?utm_source=es.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail_unscaled"
-    },
-    {
-      "id": "logo-mx5a5kvn-fuci",
-      "name": "Universo Cinematográfico de Marvel (MCU)",
-      "url": "https://upload.wikimedia.org/wikipedia/commons/1/1a/Marvel_Cinematic_Universe.png?utm_source=es.wikipedia.org&utm_campaign=index&utm_content=thumbnail_unscaled"
-    },
-    {
-      "id": "logo-mx5ab11n-oyrn",
-      "name": "Dragon Ball",
-      "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/7d/Dragon_Ball_manga_1st_Japanese_edition_logo.svg/1920px-Dragon_Ball_manga_1st_Japanese_edition_logo.svg.png?utm_source=es.wikipedia.org&utm_campaign=imageinfo&utm_content=thumbnail"
+      "id": "evt-mx71bgx2-lr5t",
+      "date": "2022-07",
+      "title": "La PC",
+      "category": "Evento social",
+      "color": "#ef4444",
+      "isFuture": false,
+      "hasBeenEdited": true,
+      "created_date": "02 dic 2026",
+      "edited_date": "02 dic 2026",
+      "description": "<p>Aunque acababa de perder a mis amigos, ocurrió aquello que soñé desde pequeño: conseguí una computadora gamer. Aunque no es lo más extraordinario, ese cubo con ventiladores me salvó del aburrimiento y me ayudó con la media técnica demasiado. Agradezco que haya llegado justo en el momento indicado.</p><p>Durante los próximos meses me ayudaría a sobrellevar la tristeza y el aburrimiento, a poder disfrutar al fin de mis juegos favoritos y a desvelarme programando.</p>",
+      "futureDescription": "<p></p>",
+      "images": []
     }
   ]
 }

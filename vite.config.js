@@ -11,7 +11,7 @@ export default defineConfig({
   ],
   server: {
     watch: {
-      ignored: ['**/data/happiness-data.json', '**/data/happiness-data.json.tmp']
+      ignored: ['**/data/**']
     }
   }
 });

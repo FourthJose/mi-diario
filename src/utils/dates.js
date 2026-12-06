@@ -67,3 +67,151 @@ export function getYearsSinceJan2016(now = new Date()) {
   const monthsElapsed = (now.getFullYear() - 2016) * 12 + now.getMonth();
   return Math.max(0, Math.floor(monthsElapsed / 12));
 }
+
+export function getMonthMidpointDate(ym) {
+  const norm = normalizeYearMonth(ym);
+  const match = /^(\d{4})-(\d{2})$/.exec(norm);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  if (month < 1 || month > 12) return null;
+  const start = new Date(year, month - 1, 1, 0, 0, 0, 0).getTime();
+  const end = new Date(year, month, 1, 0, 0, 0, 0).getTime();
+  return new Date((start + end) / 2);
+}
+
+export function hasCrossedMonthMidpoint(ym, now = new Date()) {
+  const mid = getMonthMidpointDate(ym);
+  if (!mid) return false;
+  return now.getTime() >= mid.getTime();
+}
+
+export function isEventFuture(event, now = new Date()) {
+  return Boolean(event?.isFuture) && !hasCrossedMonthMidpoint(event?.date, now);
+}
+
+export function isEventUpcomingSoon(event, now = new Date()) {
+  if (!isEventFuture(event, now)) return false;
+  const mid = getMonthMidpointDate(event?.date);
+  if (!mid) return false;
+  const threshold = new Date(mid.getTime());
+  threshold.setMonth(threshold.getMonth() - 2);
+  return now.getTime() >= threshold.getTime();
+}
+
+export function parseSpanishShortDate(dateStr) {
+  if (!dateStr || typeof dateStr !== 'string') return null;
+  const trimmed = dateStr.trim();
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (isoMatch) {
+    const year = Number(isoMatch[1]);
+    const month = Number(isoMatch[2]) - 1;
+    const day = Number(isoMatch[3]);
+    return new Date(year, month, day, 0, 0, 0, 0).getTime();
+  }
+  const parts = trimmed.toLowerCase().split(/\s+/);
+  if (parts.length !== 3) return null;
+  const day = Number(parts[0]);
+  const monthIdx = SHORT_MONTHS.indexOf(parts[1]);
+  const year = Number(parts[2]);
+  if (Number.isNaN(day) || monthIdx < 0 || Number.isNaN(year)) return null;
+  return new Date(year, monthIdx, day, 0, 0, 0, 0).getTime();
+}
+
+export function getCreatedTimestamp(item) {
+  return parseSpanishShortDate(item?.created_date || item?.edited_date);
+}
+
+export function getModifiedTimestamp(item) {
+  if (item?.hasBeenEdited && item?.edited_date) {
+    return parseSpanishShortDate(item.edited_date);
+  }
+  return parseSpanishShortDate(item?.created_date || item?.edited_date);
+}
+
+export function formatFullDateShort(isoDate) {
+  if (!isoDate || typeof isoDate !== 'string') return '';
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!match) return '';
+  const year = match[1];
+  const monthIdx = Number(match[2]) - 1;
+  const day = String(Number(match[3])).padStart(2, '0');
+  const month = SHORT_MONTHS[monthIdx];
+  if (!month) return '';
+  return `${day} ${month} ${year}`;
+}
+
+export function formatFullDateLong(isoDate) {
+  if (!isoDate || typeof isoDate !== 'string') return '';
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!match) return '';
+  const year = match[1];
+  const monthIdx = Number(match[2]) - 1;
+  const day = Number(match[3]);
+  const month = LONG_MONTHS[monthIdx]?.toLowerCase();
+  if (!month) return '';
+  return `${day} de ${month} de ${year}`;
+}
+
+export function getTodayIsoDate(now = new Date()) {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function getGoalStatus(goal) {
+  if (goal?.status === 'completed' || goal?.status === 'failed' || goal?.status === 'pending') {
+    return goal.status;
+  }
+  return goal?.completed ? 'completed' : 'pending';
+}
+
+export function isGoalOverdue(goal, now = new Date()) {
+  if (!goal || getGoalStatus(goal) !== 'pending') return false;
+  if (!goal.dueDate || typeof goal.dueDate !== 'string') return false;
+  const trimmed = goal.dueDate.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return false;
+  return getTodayIsoDate(now) > trimmed;
+}
+
+export function compareNullableValues(a, b, direction = 'desc', comparator = (x, y) => x - y) {
+  const aMissing = a === null || a === undefined || a === '';
+  const bMissing = b === null || b === undefined || b === '';
+  if (aMissing && bMissing) return 0;
+  if (aMissing) return 1;
+  if (bMissing) return -1;
+  const cmp = comparator(a, b);
+  return direction === 'asc' ? cmp : -cmp;
+}
+
+export function matchesFutureEventFilter(event, filter = 'upcoming', now = new Date()) {
+  if (!isEventFuture(event, now)) return true;
+  if (filter === 'none') return false;
+  if (filter === 'upcoming') return isEventUpcomingSoon(event, now);
+  if (filter === 'all') return true;
+
+  if (filter === '12m') {
+    const mid = getMonthMidpointDate(event?.date);
+    if (!mid) return false;
+    const limit = new Date(now.getTime());
+    limit.setMonth(limit.getMonth() + 12);
+    return mid.getTime() <= limit.getTime();
+  }
+
+  const year = Number(normalizeYearMonth(event?.date).slice(0, 4));
+  if (Number.isNaN(year)) return false;
+
+  if (filter === 'this_year') {
+    return year === now.getFullYear();
+  }
+  if (filter === 'next_year') {
+    return year === now.getFullYear() + 1;
+  }
+  if (filter === 'this_decade') {
+    const decadeEnd = Math.floor(now.getFullYear() / 10) * 10 + 9;
+    return year <= decadeEnd;
+  }
+
+  return true;
+}

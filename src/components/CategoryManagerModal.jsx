@@ -5,9 +5,14 @@ export default function CategoryManagerModal({
   open,
   categories = [],
   events = [],
+  items = null,
+  itemLabelSingular = 'evento',
+  itemLabelPlural = 'eventos',
+  title = 'Gestionar categorías',
   onSave,
   onDiscard
 }) {
+  const usageItems = items ?? events;
   const [drafts, setDrafts] = useState([]);
   const [newName, setNewName] = useState('');
   const [newColor, setNewColor] = useState('#0084B4');
@@ -42,13 +47,13 @@ export default function CategoryManagerModal({
 
   const usageByOriginalName = useMemo(() => {
     const map = new Map();
-    events.forEach((ev) => {
-      if (ev.category) {
-        map.set(ev.category, (map.get(ev.category) || 0) + 1);
+    usageItems.forEach((item) => {
+      if (item?.category) {
+        map.set(item.category, (map.get(item.category) || 0) + 1);
       }
     });
     return map;
-  }, [events]);
+  }, [usageItems]);
 
   if (!open) return null;
 
@@ -128,7 +133,7 @@ export default function CategoryManagerModal({
         <div className="tw-modal-header px-5 py-3.5 flex items-center justify-between shrink-0">
           <div>
             <h2 className="tw-emboss text-[16px] font-bold text-[#222222]">
-              Gestionar categorías
+              {title}
             </h2>
             <p className="text-[11px] text-[#666666] mt-0.5">
               Crea, renombra o cambia el color de las categorías. Se guardan al pulsar Guardar.
@@ -196,7 +201,7 @@ export default function CategoryManagerModal({
                 drafts.length <= 1
                   ? 'Debe existir al menos una categoría'
                   : count > 0
-                  ? `En uso por ${count} ${count === 1 ? 'evento' : 'eventos'}`
+                  ? `En uso por ${count} ${count === 1 ? itemLabelSingular : itemLabelPlural}`
                   : 'Eliminar categoría';
 
               return (
@@ -217,8 +222,8 @@ export default function CategoryManagerModal({
                     onChange={(e) => handleUpdateDraft(cat.id, { name: e.target.value })}
                     className="tw-input flex-1 px-2.5 py-1.5 text-xs sm:text-sm font-medium"
                   />
-                  <span className="text-[11px] font-semibold text-[#777777] w-20 text-right shrink-0">
-                    {count} {count === 1 ? 'evento' : 'eventos'}
+                  <span className="text-[11px] font-semibold text-[#777777] w-24 text-right shrink-0">
+                    {count} {count === 1 ? itemLabelSingular : itemLabelPlural}
                   </span>
                   <button
                     type="button"

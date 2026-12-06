@@ -1,18 +1,72 @@
-import { DEFAULT_EVENT_CATEGORIES } from './constants';
+import { DEFAULT_EVENT_CATEGORIES, DEFAULT_GOAL_CATEGORIES } from './constants';
+import { getGoalStatus, hasCrossedMonthMidpoint } from './dates';
 
 const STORAGE_FALLBACK_KEY = 'calculadora_felicidad_data_v1';
 
-function normalizeCategories(rawCategories) {
+function normalizeEvents(rawEvents) {
+  if (!Array.isArray(rawEvents)) {
+    return { events: [], autoDeactivatedCount: 0 };
+  }
+  let autoDeactivatedCount = 0;
+  const events = rawEvents.map((ev) => {
+    const rawFuture = Boolean(ev?.isFuture);
+    const crossed = rawFuture && hasCrossedMonthMidpoint(ev?.date);
+    if (crossed) {
+      autoDeactivatedCount += 1;
+    }
+    return {
+      ...ev,
+      isFuture: rawFuture && !crossed,
+      futureDescription:
+        typeof ev?.futureDescription === 'string' ? ev.futureDescription : '<p></p>',
+      hasBeenEdited: Boolean(ev?.hasBeenEdited)
+    };
+  });
+  return { events, autoDeactivatedCount };
+}
+
+function normalizeCharacters(rawCharacters) {
+  if (!Array.isArray(rawCharacters)) return [];
+  return rawCharacters.map((ch) => ({
+    ...ch,
+    hasBeenEdited: Boolean(ch?.hasBeenEdited)
+  }));
+}
+
+function normalizeCategories(rawCategories, fallback = DEFAULT_EVENT_CATEGORIES, idPrefix = 'cat') {
   if (!Array.isArray(rawCategories) || rawCategories.length === 0) {
-    return DEFAULT_EVENT_CATEGORIES.map((c) => ({ ...c }));
+    return fallback.map((c) => ({ ...c }));
   }
   return rawCategories
     .filter((c) => c && typeof c.name === 'string' && c.name.trim())
     .map((c, idx) => ({
-      id: c.id || `cat-${idx}-${Date.now()}`,
+      id: c.id || `${idPrefix}-${idx}-${Date.now()}`,
       name: c.name.trim(),
       color: c.color || '#0084B4'
     }));
+}
+
+function normalizeGoalCategories(rawCategories) {
+  return normalizeCategories(rawCategories, DEFAULT_GOAL_CATEGORIES, 'gcat');
+}
+
+function normalizeGoals(rawGoals) {
+  if (!Array.isArray(rawGoals)) return [];
+  return rawGoals.map((g) => {
+    const status = getGoalStatus(g);
+    return {
+      ...g,
+      status,
+      completed: status === 'completed',
+      isSpecial: Boolean(g?.isSpecial),
+      dueDate: typeof g?.dueDate === 'string' ? g.dueDate.trim() : '',
+      eventIds: Array.isArray(g?.eventIds)
+        ? Array.from(new Set(g.eventIds.filter(Boolean))).slice(0, 5)
+        : [],
+      description: typeof g?.description === 'string' ? g.description : '<p></p>',
+      hasBeenEdited: Boolean(g?.hasBeenEdited)
+    };
+  });
 }
 
 function normalizeFranchiseLogos(rawLogos, characters = [], backfillFromCharacters = false) {
@@ -58,12 +112,15 @@ export async function loadData() {
       throw new Error(`Error ${res.status} al cargar datos`);
     }
     const data = await res.json();
-    const characters = Array.isArray(data.characters) ? data.characters : [];
+    const characters = normalizeCharacters(data.characters);
     const shouldBackfill = !Array.isArray(data.franchiseLogos) || data.franchiseLogos.length === 0;
+    const { events, autoDeactivatedCount } = normalizeEvents(data.events);
     const payload = {
       categories: normalizeCategories(data.categories),
+      goalCategories: normalizeGoalCategories(data.goalCategories),
       ratings: Array.isArray(data.ratings) ? data.ratings : [],
-      events: Array.isArray(data.events) ? data.events : [],
+      events,
+      goals: normalizeGoals(data.goals),
       characters,
       franchiseLogos: normalizeFranchiseLogos(data.franchiseLogos, characters, shouldBackfill)
     };
@@ -72,20 +129,27 @@ export async function loadData() {
     } catch {
       // Ignorar si localStorage no está disponible o está lleno
     }
-    return payload;
+    return {
+      ...payload,
+      _autoDeactivatedFutureEvents: autoDeactivatedCount > 0
+    };
   } catch (err) {
     try {
       const cached = localStorage.getItem(STORAGE_FALLBACK_KEY);
       if (cached) {
         const parsed = JSON.parse(cached);
-        const characters = Array.isArray(parsed.characters) ? parsed.characters : [];
+        const characters = normalizeCharacters(parsed.characters);
         const shouldBackfill = !Array.isArray(parsed.franchiseLogos) || parsed.franchiseLogos.length === 0;
+        const { events, autoDeactivatedCount } = normalizeEvents(parsed.events);
         return {
           categories: normalizeCategories(parsed.categories),
+          goalCategories: normalizeGoalCategories(parsed.goalCategories),
           ratings: Array.isArray(parsed.ratings) ? parsed.ratings : [],
-          events: Array.isArray(parsed.events) ? parsed.events : [],
+          events,
+          goals: normalizeGoals(parsed.goals),
           characters,
-          franchiseLogos: normalizeFranchiseLogos(parsed.franchiseLogos, characters, shouldBackfill)
+          franchiseLogos: normalizeFranchiseLogos(parsed.franchiseLogos, characters, shouldBackfill),
+          _autoDeactivatedFutureEvents: autoDeactivatedCount > 0
         };
       }
     } catch {
@@ -96,11 +160,14 @@ export async function loadData() {
 }
 
 export async function saveData(payload) {
-  const characters = Array.isArray(payload.characters) ? payload.characters : [];
+  const characters = normalizeCharacters(payload.characters);
+  const { events } = normalizeEvents(payload.events || []);
   const body = {
     categories: normalizeCategories(payload.categories),
+    goalCategories: normalizeGoalCategories(payload.goalCategories),
     ratings: payload.ratings || [],
-    events: payload.events || [],
+    events,
+    goals: normalizeGoals(payload.goals),
     characters,
     franchiseLogos: normalizeFranchiseLogos(payload.franchiseLogos, characters, false)
   };
@@ -111,7 +178,7 @@ export async function saveData(payload) {
   });
 
   if (!res.ok) {
-    let message = 'No se pudo guardar en el archivo JSON';
+    let message = 'No se pudo guardar en los archivos JSON';
     try {
       const errData = await res.json();
       if (errData?.error) message = errData.error;

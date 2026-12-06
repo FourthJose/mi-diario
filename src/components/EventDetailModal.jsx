@@ -6,11 +6,12 @@ import {
   Trash2,
   ChevronLeft,
   ChevronRight,
-  Calendar
+  Calendar,
+  Clock
 } from 'lucide-react';
-import { formatMonthLong, normalizeYearMonth } from '../utils/dates';
+import { formatMonthLong, isEventFuture, isEventUpcomingSoon, normalizeYearMonth } from '../utils/dates';
 import { getCategoryBadgeStyle, getHappinessMeta } from '../utils/constants';
-import { sanitizeHtml, ensureHtml } from '../utils/html';
+import { sanitizeHtml, ensureHtml, stripHtmlToText } from '../utils/html';
 import SmartEllipsis from './SmartEllipsis';
 
 export default function EventDetailModal({
@@ -150,14 +151,22 @@ export default function EventDetailModal({
             ) : (
               events.map((event) => {
                 const imgs = Array.isArray(event.images) ? event.images : [];
+                const future = isEventFuture(event);
+                const upcomingSoon = isEventUpcomingSoon(event);
+                const hasFutureText = Boolean(stripHtmlToText(event.futureDescription));
+
                 return (
                   <article
                     key={event.id}
-                    className="rounded-[5px] border border-[#C2D6E2] bg-white overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.05)]"
+                    className={`rounded-[5px] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.05)] ${
+                      future
+                        ? 'border border-dashed border-[#7FB5D4] bg-gradient-to-b from-[#FAFDFE] to-[#F3F9FC]'
+                        : 'border border-[#C2D6E2] bg-white'
+                    }`}
                   >
                     <div className="flex">
                       <div
-                        className="w-1.5 shrink-0"
+                        className={`w-1.5 shrink-0 ${future ? 'tw-future-stripe' : ''}`}
                         style={{ backgroundColor: event.color || '#0084B4' }}
                       />
                       <div className="flex-1 p-4 sm:p-5">
@@ -172,9 +181,22 @@ export default function EventDetailModal({
                                   {event.category}
                                 </span>
                               )}
-                              {event.edited_date && (
+                              {future && (
+                                <span className="tw-future-badge inline-flex items-center justify-center gap-1 text-[11px] leading-none font-bold px-2 py-1 rounded-[3px]">
+                                  <Clock size={11} className="shrink-0" />
+                                  <span className="leading-none translate-y-[0.5px]">Evento futuro</span>
+                                </span>
+                              )}
+                              {upcomingSoon && (
+                                <span className="tw-soon-badge inline-flex items-center justify-center gap-1 text-[11px] leading-none font-bold px-2 py-1 rounded-[3px]">
+                                  <Clock size={11} className="shrink-0" />
+                                  <span className="leading-none translate-y-[0.5px]">Próximo a suceder</span>
+                                </span>
+                              )}
+                              {(event.created_date || event.edited_date) && (
                                 <span className="text-[11px] text-[#888888]">
-                                  Creado el {event.created_date || event.edited_date} · Editado el {event.edited_date}
+                                  Creado el {event.created_date || event.edited_date}
+                                  {event.hasBeenEdited && event.edited_date && ` · Editado el ${event.edited_date}`}
                                 </span>
                               )}
                             </div>
@@ -205,12 +227,33 @@ export default function EventDetailModal({
                           )}
                         </div>
 
-                        <div
-                          className="rich-content mt-3.5"
-                          dangerouslySetInnerHTML={{
-                            __html: sanitizeHtml(ensureHtml(event.description))
-                          }}
-                        />
+                        {future ? (
+                          <div className="tw-future-box p-3.5 mt-3.5">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-[#00668C] mb-1.5 inline-flex items-center gap-1">
+                              <Clock size={11} />
+                              <span>Descripción futura</span>
+                            </p>
+                            {hasFutureText ? (
+                              <div
+                                className="rich-content tw-future-prose"
+                                dangerouslySetInnerHTML={{
+                                  __html: sanitizeHtml(ensureHtml(event.futureDescription))
+                                }}
+                              />
+                            ) : (
+                              <p className="tw-future-prose italic text-xs text-[#6B8FA3]">
+                                Sin descripción futura registrada.
+                              </p>
+                            )}
+                          </div>
+                        ) : (
+                          <div
+                            className="rich-content mt-3.5"
+                            dangerouslySetInnerHTML={{
+                              __html: sanitizeHtml(ensureHtml(event.description))
+                            }}
+                          />
+                        )}
 
                         {imgs.length > 0 && (
                           <div className="mt-4 pt-3.5 border-t border-[#E8EEF2]">

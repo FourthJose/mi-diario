@@ -214,10 +214,11 @@ export default function CharacterEditorModal({
         sourceLogo: sourceType === 'image' && resolvedLogo ? resolvedLogo : '',
         image: resolvedImage,
         description: description || '<p></p>',
+        hasBeenEdited: Boolean(initialCharacter),
         created_date: initialCharacter
           ? initialCharacter.created_date || initialCharacter.edited_date || todayFormatted
           : todayFormatted,
-        edited_date: todayFormatted
+        edited_date: initialCharacter ? todayFormatted : ''
       };
 
       await onSave(characterPayload);

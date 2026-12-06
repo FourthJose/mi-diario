@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { X, Pencil, Trash2, User } from 'lucide-react';
+import { getCharacterRankBadgeClass } from '../utils/constants';
 import { sanitizeHtml, stripHtmlToText, ensureHtml } from '../utils/html';
 
 export default function CharacterDetailModal({
   character,
+  rank = null,
   editMode = false,
   suspended = false,
   onClose,
@@ -40,8 +42,8 @@ export default function CharacterDetailModal({
     <>
       <div className="fixed inset-0 z-40 bg-black/50 flex items-center justify-center p-3 sm:p-5">
         <div className="tw-modal max-w-3xl w-full max-h-[88vh] flex flex-col overflow-hidden">
-          <div className="tw-modal-header px-5 py-3.5 flex flex-wrap items-center justify-between gap-3 shrink-0">
-            <div className="min-w-0">
+          <div className="tw-modal-header px-5 py-3.5 flex flex-wrap items-stretch justify-between gap-3 shrink-0">
+            <div className="min-w-0 flex-1 flex flex-col justify-center">
               <h2 className="tw-emboss text-[18px] font-bold text-[#222222] leading-snug">
                 {character.name}
               </h2>
@@ -61,42 +63,55 @@ export default function CharacterDetailModal({
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
-              {editMode && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => onEditCharacter(character)}
-                    className="tw-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold cursor-pointer"
-                  >
-                    <Pencil size={12} />
-                    <span>Editar</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteCharacter(character)}
-                    className="tw-btn-danger inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold cursor-pointer"
-                  >
-                    <Trash2 size={12} />
-                    <span>Eliminar</span>
-                  </button>
-                </>
+            <div className="flex items-stretch gap-2 shrink-0">
+              {typeof rank === 'number' && rank > 0 && (
+                <span
+                  className={`inline-flex items-center justify-center self-stretch min-w-[48px] px-3 rounded-[4px] border text-[20px] leading-none font-bold tabular-nums ${getCharacterRankBadgeClass(
+                    rank
+                  )}`}
+                  title={`Puesto #${rank}`}
+                >
+                  <span className="leading-none translate-y-[0.5px]">#{rank}</span>
+                </span>
               )}
-              <button
-                type="button"
-                onClick={onClose}
-                className="p-1.5 rounded-[4px] border border-transparent text-[#666666] hover:text-[#222222] hover:border-[#B6C9D4] hover:bg-white/70 transition-colors cursor-pointer"
-                aria-label="Cerrar"
-              >
-                <X size={18} />
-              </button>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                {editMode && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => onEditCharacter(character)}
+                      className="tw-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold cursor-pointer"
+                    >
+                      <Pencil size={12} />
+                      <span>Editar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteCharacter(character)}
+                      className="tw-btn-danger inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-bold cursor-pointer"
+                    >
+                      <Trash2 size={12} />
+                      <span>Eliminar</span>
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="p-1.5 rounded-[4px] border border-transparent text-[#666666] hover:text-[#222222] hover:border-[#B6C9D4] hover:bg-white/70 transition-colors cursor-pointer"
+                  aria-label="Cerrar"
+                >
+                  <X size={18} />
+                </button>
+              </div>
             </div>
           </div>
 
           <div className="tw-subbar px-5 py-2 shrink-0">
             <span className="text-[11px] font-semibold text-[#667788]">
               Añadido el {character.created_date || character.edited_date || '—'}
-              {character.edited_date && ` · Editado el ${character.edited_date}`}
+              {character.hasBeenEdited && character.edited_date && ` · Editado el ${character.edited_date}`}
             </span>
           </div>
 

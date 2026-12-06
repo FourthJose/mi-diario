@@ -5,23 +5,28 @@ import HappinessChart from './components/HappinessChart';
 import EventsView from './components/EventsView';
 import RatingsView from './components/RatingsView';
 import CharactersView from './components/CharactersView';
+import GoalsView from './components/GoalsView';
 import EventDetailModal from './components/EventDetailModal';
 import EventEditorModal from './components/EventEditorModal';
 import RatingEditorModal from './components/RatingEditorModal';
 import CategoryManagerModal from './components/CategoryManagerModal';
 import CharacterEditorModal from './components/CharacterEditorModal';
 import CharacterDetailModal from './components/CharacterDetailModal';
+import GoalEditorModal from './components/GoalEditorModal';
+import GoalDetailModal from './components/GoalDetailModal';
 import ConfirmDialog from './components/ConfirmDialog';
 import Toast from './components/Toast';
 import { loadData, saveData } from './utils/storage';
-import { DEFAULT_EVENT_CATEGORIES } from './utils/constants';
-import { compareYearMonth, formatMonthLong, normalizeYearMonth } from './utils/dates';
+import { DEFAULT_EVENT_CATEGORIES, DEFAULT_GOAL_CATEGORIES } from './utils/constants';
+import { compareYearMonth, formatMonthLong, getGoalStatus, normalizeYearMonth } from './utils/dates';
 
 export default function App() {
   const [data, setData] = useState({
     categories: DEFAULT_EVENT_CATEGORIES,
+    goalCategories: DEFAULT_GOAL_CATEGORIES,
     ratings: [],
     events: [],
+    goals: [],
     characters: [],
     franchiseLogos: []
   });
@@ -34,6 +39,7 @@ export default function App() {
 
   const [detailDate, setDetailDate] = useState(null);
   const [selectedCharacterId, setSelectedCharacterId] = useState(null);
+  const [selectedGoalId, setSelectedGoalId] = useState(null);
   const [eventEditor, setEventEditor] = useState({
     open: false,
     event: null,
@@ -48,7 +54,12 @@ export default function App() {
     open: false,
     character: null
   });
+  const [goalEditor, setGoalEditor] = useState({
+    open: false,
+    goal: null
+  });
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
+  const [goalCategoryModalOpen, setGoalCategoryModalOpen] = useState(false);
   const [confirmState, setConfirmState] = useState({
     open: false,
     kind: null,
@@ -72,7 +83,15 @@ export default function App() {
     setLoadError('');
     try {
       const loaded = await loadData();
-      setData(loaded);
+      const { _autoDeactivatedFutureEvents, ...cleanPayload } = loaded;
+      setData(cleanPayload);
+      if (_autoDeactivatedFutureEvents) {
+        try {
+          await saveData(cleanPayload);
+        } catch {
+          // Ignorar si no se pudo persistir silenciosamente
+        }
+      }
     } catch (err) {
       setLoadError(err.message || 'No se pudieron cargar los datos de felicidad.');
     } finally {
@@ -91,7 +110,9 @@ export default function App() {
         setEventEditor({ open: false, event: null, defaultDate: null });
         setRatingEditor({ open: false, rating: null, defaultDate: null });
         setCharacterEditor({ open: false, character: null });
+        setGoalEditor({ open: false, goal: null });
         setCategoryModalOpen(false);
+        setGoalCategoryModalOpen(false);
         setConfirmState({ open: false, kind: null, target: null, busy: false });
       }
       return next;
@@ -125,11 +146,24 @@ export default function App() {
     return data.characters.find((ch) => ch.id === selectedCharacterId) || null;
   }, [data.characters, selectedCharacterId]);
 
+  const selectedCharacterRank = useMemo(() => {
+    if (!selectedCharacterId) return null;
+    const idx = data.characters.findIndex((ch) => ch.id === selectedCharacterId);
+    return idx >= 0 ? idx + 1 : null;
+  }, [data.characters, selectedCharacterId]);
+
+  const selectedGoal = useMemo(() => {
+    if (!selectedGoalId) return null;
+    return data.goals.find((g) => g.id === selectedGoalId) || null;
+  }, [data.goals, selectedGoalId]);
+
   const persistNextData = async (nextData, successMsg) => {
     const payload = {
       categories: nextData.categories ?? data.categories,
+      goalCategories: nextData.goalCategories ?? data.goalCategories,
       ratings: nextData.ratings ?? data.ratings,
       events: nextData.events ?? data.events,
+      goals: nextData.goals ?? data.goals,
       characters: nextData.characters ?? data.characters,
       franchiseLogos: nextData.franchiseLogos ?? data.franchiseLogos
     };
@@ -312,18 +346,116 @@ export default function App() {
     );
   };
 
+  const handleSaveGoal = async (goalPayload) => {
+    const exists = data.goals.some((g) => g.id === goalPayload.id);
+    const nextGoals = exists
+      ? data.goals.map((g) => (g.id === goalPayload.id ? goalPayload : g))
+      : [...data.goals, goalPayload];
+
+    await persistNextData(
+      {
+        goals: nextGoals
+      },
+      exists ? 'Objetivo actualizado y guardado' : 'Objetivo creado y guardado'
+    );
+    setGoalEditor({ open: false, goal: null });
+  };
+
+  const handleChangeGoalStatus = async (goal, explicitStatus) => {
+    const current = getGoalStatus(goal);
+    const nextStatus =
+      explicitStatus === 'pending' || explicitStatus === 'completed' || explicitStatus === 'failed'
+        ? explicitStatus
+        : current === 'pending'
+        ? 'completed'
+        : current === 'completed'
+        ? 'failed'
+        : 'pending';
+
+    const nextGoals = data.goals.map((g) =>
+      g.id === goal.id
+        ? { ...g, status: nextStatus, completed: nextStatus === 'completed' }
+        : g
+    );
+    const toastMsg =
+      nextStatus === 'completed'
+        ? 'Objetivo marcado como completado'
+        : nextStatus === 'failed'
+        ? 'Objetivo marcado como fallido'
+        : 'Objetivo marcado como pendiente';
+
+    await persistNextData(
+      {
+        goals: nextGoals
+      },
+      toastMsg
+    );
+  };
+
+  const handleSaveGoalCategories = async (draftCategories) => {
+    const renameByOldName = new Map();
+    draftCategories.forEach((cat) => {
+      if (cat.originalName) {
+        renameByOldName.set(cat.originalName, {
+          newName: cat.name,
+          newColor: cat.color,
+          oldColor: cat.originalColor
+        });
+      }
+    });
+
+    const nextGoals = data.goals.map((g) => {
+      const mapping = g.category ? renameByOldName.get(g.category) : null;
+      if (!mapping) return g;
+
+      const updatedCategory = mapping.newName;
+      const shouldUpdateColor =
+        mapping.oldColor &&
+        g.color &&
+        g.color.toLowerCase() === mapping.oldColor.toLowerCase();
+
+      return {
+        ...g,
+        category: updatedCategory,
+        color: shouldUpdateColor ? mapping.newColor : g.color
+      };
+    });
+
+    const cleanCategories = draftCategories.map(({ id, name, color }) => ({
+      id,
+      name,
+      color
+    }));
+
+    await persistNextData(
+      {
+        goalCategories: cleanCategories,
+        goals: nextGoals
+      },
+      'Categorías de objetivos actualizadas'
+    );
+    setGoalCategoryModalOpen(false);
+  };
+
   const handleConfirmDelete = async () => {
     if (!confirmState.target) return;
     setConfirmState((prev) => ({ ...prev, busy: true }));
 
     try {
       if (confirmState.kind === 'event') {
-        const nextEvents = data.events.filter((ev) => ev.id !== confirmState.target.id);
+        const deletedId = confirmState.target.id;
+        const nextEvents = data.events.filter((ev) => ev.id !== deletedId);
+        const nextGoals = data.goals.map((g) =>
+          Array.isArray(g.eventIds) && g.eventIds.includes(deletedId)
+            ? { ...g, eventIds: g.eventIds.filter((id) => id !== deletedId) }
+            : g
+        );
         await persistNextData(
           {
             categories: data.categories,
             ratings: data.ratings,
             events: nextEvents,
+            goals: nextGoals,
             characters: data.characters,
             franchiseLogos: data.franchiseLogos
           },
@@ -358,6 +490,18 @@ export default function App() {
           },
           'Personaje eliminado'
         );
+      } else if (confirmState.kind === 'goal') {
+        const deletedGoalId = confirmState.target.id;
+        const nextGoals = data.goals.filter((g) => g.id !== deletedGoalId);
+        await persistNextData(
+          {
+            goals: nextGoals
+          },
+          'Objetivo eliminado'
+        );
+        if (selectedGoalId === deletedGoalId) {
+          setSelectedGoalId(null);
+        }
       }
       setConfirmState({ open: false, kind: null, target: null, busy: false });
     } catch (err) {
@@ -374,6 +518,7 @@ export default function App() {
         eventsCount={data.events.length}
         ratingsCount={data.ratings.length}
         charactersCount={data.characters.length}
+        goalsCount={data.goals.length}
         editMode={editMode}
         onToggleEditMode={handleToggleEditMode}
         onNewEvent={() =>
@@ -403,7 +548,7 @@ export default function App() {
             </div>
           ) : (
             <>
-              {activeTab !== 'personajes' && (
+              {activeTab !== 'personajes' && activeTab !== 'objetivos' && (
                 <StatsBar ratings={data.ratings} activeRange={activeRangeForStats} />
               )}
 
@@ -477,10 +622,41 @@ export default function App() {
                   onReorderCharacters={handleReorderCharacters}
                 />
               )}
+
+              {activeTab === 'objetivos' && (
+                <GoalsView
+                  goals={data.goals}
+                  goalCategories={data.goalCategories}
+                  events={data.events}
+                  editMode={editMode}
+                  onManageCategories={() => setGoalCategoryModalOpen(true)}
+                  onCycleStatus={(g) => handleChangeGoalStatus(g)}
+                  onViewGoal={(g) => setSelectedGoalId(g.id)}
+                  onCreateGoal={() => setGoalEditor({ open: true, goal: null })}
+                  onEditGoal={(g) => setGoalEditor({ open: true, goal: g })}
+                  onDeleteGoal={(g) =>
+                    setConfirmState({ open: true, kind: 'goal', target: g, busy: false })
+                  }
+                />
+              )}
             </>
           )}
         </div>
       </main>
+
+      <GoalDetailModal
+        goal={selectedGoal}
+        events={data.events}
+        editMode={editMode}
+        suspended={Boolean(detailDate) || goalEditor.open || confirmState.open}
+        onClose={() => setSelectedGoalId(null)}
+        onChangeStatus={handleChangeGoalStatus}
+        onEditGoal={(g) => setGoalEditor({ open: true, goal: g })}
+        onDeleteGoal={(g) =>
+          setConfirmState({ open: true, kind: 'goal', target: g, busy: false })
+        }
+        onViewEventDate={(date) => setDetailDate(normalizeYearMonth(date))}
+      />
 
       <EventDetailModal
         selectedDate={detailDate}
@@ -537,6 +713,7 @@ export default function App() {
 
       <CharacterDetailModal
         character={selectedCharacter}
+        rank={selectedCharacterRank}
         editMode={editMode}
         suspended={characterEditor.open || confirmState.open}
         onClose={() => setSelectedCharacterId(null)}
@@ -556,6 +733,27 @@ export default function App() {
         onDiscard={() => setCategoryModalOpen(false)}
       />
 
+      <GoalEditorModal
+        open={goalEditor.open}
+        initialGoal={goalEditor.goal}
+        categories={data.goalCategories}
+        events={data.events}
+        onManageCategories={() => setGoalCategoryModalOpen(true)}
+        onSave={handleSaveGoal}
+        onDiscard={() => setGoalEditor({ open: false, goal: null })}
+      />
+
+      <CategoryManagerModal
+        open={goalCategoryModalOpen}
+        categories={data.goalCategories}
+        items={data.goals}
+        itemLabelSingular="objetivo"
+        itemLabelPlural="objetivos"
+        title="Gestionar categorías de objetivos"
+        onSave={handleSaveGoalCategories}
+        onDiscard={() => setGoalCategoryModalOpen(false)}
+      />
+
       <ConfirmDialog
         open={confirmState.open}
         busy={confirmState.busy}
@@ -564,6 +762,8 @@ export default function App() {
             ? '¿Eliminar este evento?'
             : confirmState.kind === 'character'
             ? '¿Eliminar este personaje?'
+            : confirmState.kind === 'goal'
+            ? '¿Eliminar este objetivo?'
             : '¿Eliminar este rating?'
         }
         message={
@@ -571,6 +771,8 @@ export default function App() {
             ? `Se eliminará "${confirmState.target?.title}" de forma inmediata y permanente.`
             : confirmState.kind === 'character'
             ? `Se eliminará "${confirmState.target?.name}" de tus personajes favoritos de forma inmediata.`
+            : confirmState.kind === 'goal'
+            ? `Se eliminará el objetivo "${confirmState.target?.title}" de forma inmediata y permanente.`
             : `Se eliminará el rating de felicidad de ${formatMonthLong(
                 confirmState.target?.date
               )}.`

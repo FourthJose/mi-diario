@@ -10,6 +10,14 @@ export const DEFAULT_EVENT_CATEGORIES = [
 
 export const EVENT_CATEGORIES = DEFAULT_EVENT_CATEGORIES;
 
+export const DEFAULT_GOAL_CATEGORIES = [
+  { id: 'gcat-personal', name: 'Personal', color: '#0084B4' },
+  { id: 'gcat-academico', name: 'Académico / Profesional', color: '#6366f1' },
+  { id: 'gcat-salud', name: 'Salud y hábitos', color: '#22c55e' },
+  { id: 'gcat-proyectos', name: 'Proyectos', color: '#f59e0b' },
+  { id: 'gcat-experiencias', name: 'Experiencias', color: '#ec4899' }
+];
+
 export function getCategoryColor(categoryName, categories = DEFAULT_EVENT_CATEGORIES) {
   const found = categories.find((c) => c.name === categoryName);
   return found ? found.color : '#0084B4';
@@ -132,4 +140,17 @@ export function getHappinessMeta(value) {
     bgClass: 'bg-teal-50 text-teal-800 border-teal-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.65)]',
     barColor: '#059669'
   };
+}
+
+export function getCharacterRankBadgeClass(rank) {
+  if (rank === 1) {
+    return 'bg-[#F5C542]/25 border-[#D4A017]/80 text-[#8A6100] shadow-[inset_0_1px_0_rgba(255,255,255,0.75)]';
+  }
+  if (rank === 2) {
+    return 'bg-[#B8C4CE]/30 border-[#8E9BA8]/80 text-[#46515D] shadow-[inset_0_1px_0_rgba(255,255,255,0.8)]';
+  }
+  if (rank === 3) {
+    return 'bg-[#F5923E]/24 border-[#D96B16]/80 text-[#9C4406] shadow-[inset_0_1px_0_rgba(255,255,255,0.75)]';
+  }
+  return 'bg-[#8B5A3C]/18 border-[#7A4E33]/70 text-[#5C3822] shadow-[inset_0_1px_0_rgba(255,255,255,0.65)]';
 }

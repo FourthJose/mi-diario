@@ -354,30 +354,114 @@
   height: 0;
 }
 
-/* Hover nativo en puntos de eventos de la gráfica */
+/* Puntos de eventos en la gráfica */
 .tw-event-dot {
   cursor: pointer;
   outline: none;
 }
 
-.tw-event-dot-halo {
-  opacity: 0;
-  pointer-events: none;
+/* Eventos futuros y próximos a suceder (estética Twitter 2010) */
+.tw-future-badge {
+  background: linear-gradient(to bottom, #EEF8FD 0%, #D7EDF9 100%);
+  border: 1px dashed #6FAED0;
+  color: #00668C;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.75);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }
 
-.tw-event-dot:hover .tw-event-dot-halo {
-  opacity: 0.25;
+.tw-soon-badge {
+  background: linear-gradient(to bottom, #FFF7D6 0%, #FCE195 100%);
+  border: 1px solid #D6A134;
+  color: #784B00;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.75);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 1px 1px rgba(0, 0, 0, 0.06);
 }
 
-.tw-event-dot-core {
-  r: 6px;
-  pointer-events: none;
+.tw-soon-banner {
+  background: linear-gradient(to bottom, #FFFDF1 0%, #FEF2C6 100%);
+  border-bottom: 1px solid #E3C165;
+  box-shadow: inset 0 1px 0 #FFFFFF;
 }
 
-.tw-event-dot:hover .tw-event-dot-core {
-  r: 8.5px;
+.tw-overdue-badge {
+  background: linear-gradient(to bottom, #FDF2F2 0%, #FAD8D6 100%);
+  border: 1px solid #D98880;
+  color: #922B21;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.75);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75);
 }
 
-.recharts-wrapper:has(.tw-event-dot:hover) .tw-chart-active-dot {
+.tw-future-stripe {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.34) 0px,
+    rgba(255, 255, 255, 0.34) 4px,
+    transparent 4px,
+    transparent 8px
+  );
+}
+
+.tw-future-box {
+  background: linear-gradient(to bottom, #F4FAFE 0%, #EBF5FB 100%);
+  border: 1px dashed #8BBFD9;
+  border-radius: 4px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+
+.tw-future-prose,
+.tw-future-prose .ProseMirror {
+  font-family: Georgia, 'Times New Roman', serif;
+  color: #2B495C;
+}
+
+.tw-future-prose h2,
+.tw-future-prose h3,
+.tw-future-prose .ProseMirror h2,
+.tw-future-prose .ProseMirror h3 {
+  color: #1D3A4D;
+}
+
+.tw-future-prose .ProseMirror p.is-editor-empty:first-child::before {
+  color: #7FA3B8;
+  font-style: italic;
+}
+
+/* Evitar recuadro blanco de foco en botones de la barra superior oscura */
+.tw-topbar button:focus,
+.tw-topbar button:focus-visible {
+  outline: none !important;
+}
+
+/* Ocultar scrollbar horizontal en sub-barra de navegación responsiva */
+.tw-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.tw-no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/* Scrollbar vertical clásico para columnas de Objetivos */
+.tw-column-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #9EC4D8 #EDF5F9;
+}
+
+.tw-column-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.tw-column-scroll::-webkit-scrollbar-track {
+  background: #EDF5F9;
+}
+
+.tw-column-scroll::-webkit-scrollbar-thumb {
+  background-color: #9EC4D8;
+  border-radius: 4px;
+  border: 2px solid #EDF5F9;
+}
+
+.tw-column-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: #7BAEC9;
 }

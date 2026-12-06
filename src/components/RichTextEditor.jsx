@@ -42,7 +42,13 @@ function ToolbarButton({ active, disabled, onClick, title, children }) {
   );
 }
 
-export default function RichTextEditor({ value, onChange, placeholder = 'Escribe los detalles de este evento...' }) {
+export default function RichTextEditor({
+  value,
+  onChange,
+  placeholder = 'Escribe los detalles de este evento...',
+  variant = 'default'
+}) {
+  const isFutureVariant = variant === 'future';
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [linkUrl, setLinkUrl] = useState('');
 
@@ -106,8 +112,20 @@ export default function RichTextEditor({ value, onChange, placeholder = 'Escribe
   };
 
   return (
-    <div className="rounded-[4px] border border-[#B9C8D1] border-t-[#A2B3BE] bg-white overflow-hidden shadow-[inset_0_1px_2px_rgba(0,0,0,0.08)] focus-within:border-[#4EB1E8] focus-within:shadow-[0_0_6px_rgba(82,168,236,0.6)] transition-all">
-      <div className="flex flex-wrap items-center gap-0.5 px-2 py-1.5 bg-gradient-to-b from-[#FFFFFF] via-[#F3F3F3] to-[#E2E2E2] border-b border-[#C5C5C5] shadow-[inset_0_1px_0_#FFFFFF]">
+    <div
+      className={`rounded-[4px] overflow-hidden shadow-[inset_0_1px_2px_rgba(0,0,0,0.08)] focus-within:border-[#4EB1E8] focus-within:shadow-[0_0_6px_rgba(82,168,236,0.6)] transition-all ${
+        isFutureVariant
+          ? 'border border-dashed border-[#74B1D3] bg-[#F8FCFE]'
+          : 'border border-[#B9C8D1] border-t-[#A2B3BE] bg-white'
+      }`}
+    >
+      <div
+        className={`flex flex-wrap items-center gap-0.5 px-2 py-1.5 border-b shadow-[inset_0_1px_0_#FFFFFF] ${
+          isFutureVariant
+            ? 'bg-gradient-to-b from-[#F2F9FD] via-[#E6F3FA] to-[#D8EBF6] border-[#B4D4E6]'
+            : 'bg-gradient-to-b from-[#FFFFFF] via-[#F3F3F3] to-[#E2E2E2] border-[#C5C5C5]'
+        }`}
+      >
         <ToolbarButton
           active={editor.isActive('bold')}
           onClick={() => editor.chain().focus().toggleBold().run()}
@@ -275,7 +293,7 @@ export default function RichTextEditor({ value, onChange, placeholder = 'Escribe
         </div>
       )}
 
-      <div className="p-3.5 max-h-72 overflow-y-auto">
+      <div className={`p-3.5 max-h-72 overflow-y-auto ${isFutureVariant ? 'tw-future-prose' : ''}`}>
         <EditorContent editor={editor} />
       </div>
     </div>

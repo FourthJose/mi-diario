@@ -11,6 +11,8 @@ import {
   ChevronRight,
   Save
 } from 'lucide-react';
+import { getCharacterRankBadgeClass } from '../utils/constants';
+import { compareNullableValues, getCreatedTimestamp, getModifiedTimestamp } from '../utils/dates';
 import { stripHtmlToText } from '../utils/html';
 import SmartEllipsis from './SmartEllipsis';
 
@@ -24,6 +26,7 @@ export default function CharactersView({
   onReorderCharacters
 }) {
   const [query, setQuery] = useState('');
+  const [sortBy, setSortBy] = useState('rank_asc');
 
   const [isReordering, setIsReordering] = useState(false);
   const [orderDraft, setOrderDraft] = useState([]);
@@ -40,19 +43,57 @@ export default function CharactersView({
     }
   }, [editMode, characters.length, isReordering]);
 
+  const rankById = useMemo(() => {
+    const map = new Map();
+    characters.forEach((ch, idx) => {
+      map.set(ch.id, idx + 1);
+    });
+    return map;
+  }, [characters]);
+
   const filteredCharacters = useMemo(() => {
     if (isReordering) return orderDraft;
     const q = query.trim().toLowerCase();
-    if (!q) return characters;
-    return characters.filter((ch) => {
-      const plainDesc = stripHtmlToText(ch.description).toLowerCase();
-      return (
-        (ch.name || '').toLowerCase().includes(q) ||
-        (ch.source || '').toLowerCase().includes(q) ||
-        plainDesc.includes(q)
+    const filtered = !q
+      ? [...characters]
+      : characters.filter((ch) => {
+          const plainDesc = stripHtmlToText(ch.description).toLowerCase();
+          return (
+            (ch.name || '').toLowerCase().includes(q) ||
+            (ch.source || '').toLowerCase().includes(q) ||
+            plainDesc.includes(q)
+          );
+        });
+
+    if (sortBy === 'rank_asc') return filtered;
+    if (sortBy === 'rank_desc') {
+      return filtered.sort((a, b) => (rankById.get(b.id) || 0) - (rankById.get(a.id) || 0));
+    }
+    if (sortBy === 'alpha_asc') {
+      return filtered.sort((a, b) =>
+        (a.name || '').localeCompare(b.name || '', 'es', { sensitivity: 'base' })
       );
-    });
-  }, [characters, query, isReordering, orderDraft]);
+    }
+    if (sortBy === 'created_asc' || sortBy === 'created_desc') {
+      return filtered.sort((a, b) =>
+        compareNullableValues(
+          getCreatedTimestamp(a),
+          getCreatedTimestamp(b),
+          sortBy === 'created_asc' ? 'asc' : 'desc'
+        )
+      );
+    }
+    if (sortBy === 'edited_asc' || sortBy === 'edited_desc') {
+      return filtered.sort((a, b) =>
+        compareNullableValues(
+          getModifiedTimestamp(a),
+          getModifiedTimestamp(b),
+          sortBy === 'edited_asc' ? 'asc' : 'desc'
+        )
+      );
+    }
+    return filtered;
+  }, [characters, query, sortBy, rankById, isReordering, orderDraft]);
 
   const handleStartReorder = () => {
     setQuery('');
@@ -232,18 +273,35 @@ export default function CharactersView({
         </div>
 
         {characters.length > 0 && !isReordering && (
-          <div className="relative">
-            <Search
-              size={14}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-[#888888]"
-            />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Buscar por nombre, videojuego, serie o descripción..."
-              className="tw-input w-full pl-8 pr-3 py-1.5 text-xs sm:text-sm"
-            />
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <div className="relative flex-1">
+              <Search
+                size={14}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-[#888888]"
+              />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Buscar por nombre, videojuego, serie o descripción..."
+                className="tw-input w-full pl-8 pr-3 py-1.5 text-xs sm:text-sm"
+              />
+            </div>
+
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              aria-label="Ordenar personajes"
+              className="tw-input px-3 py-1.5 text-xs font-bold text-[#333333] cursor-pointer"
+            >
+              <option value="rank_asc">Puesto: 1° a último</option>
+              <option value="rank_desc">Puesto: último a 1°</option>
+              <option value="alpha_asc">Alfabético (A–Z)</option>
+              <option value="created_asc">Creación: ascendente</option>
+              <option value="created_desc">Creación: descendente</option>
+              <option value="edited_asc">Modificación: ascendente</option>
+              <option value="edited_desc">Modificación: descendente</option>
+            </select>
           </div>
         )}
       </div>
@@ -406,13 +464,29 @@ export default function CharactersView({
                           )}
                         </div>
 
-                        {isReordering && (
+                        {isReordering ? (
                           <span className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded-[3px] bg-gradient-to-b from-[#F4FAFD] to-[#DCEEF7] border border-[#9EC9DF] shadow-[inset_0_1px_0_#FFFFFF] text-[11px] leading-none font-bold text-[#0084B4] shrink-0">
                             <GripVertical size={12} className="shrink-0" />
                             <span className="leading-none tabular-nums translate-y-[0.5px]">
                               #{idx + 1}
                             </span>
                           </span>
+                        ) : (
+                          (() => {
+                            const rank = rankById.get(ch.id) || idx + 1;
+                            return (
+                              <span
+                                className={`inline-flex items-center justify-center px-2 py-1 rounded-[3px] border text-[11px] leading-none font-bold shrink-0 ${getCharacterRankBadgeClass(
+                                  rank
+                                )}`}
+                                title={`Puesto #${rank}`}
+                              >
+                                <span className="leading-none tabular-nums translate-y-[0.5px]">
+                                  #{rank}
+                                </span>
+                              </span>
+                            );
+                          })()
                         )}
                       </div>
 
@@ -429,9 +503,11 @@ export default function CharactersView({
                         <SmartEllipsis
                           as="span"
                           lines={1}
-                          text={`Añadido el ${ch.created_date || ch.edited_date || '—'}${
-                            ch.edited_date ? ` · Editado el ${ch.edited_date}` : ''
-                          }`}
+                          text={
+                            ch.hasBeenEdited
+                              ? `Editado el ${ch.edited_date || ch.created_date || '—'}`
+                              : `Añadido el ${ch.created_date || ch.edited_date || '—'}`
+                          }
                           className="text-[11px] text-[#999999] leading-tight min-w-0 flex-1"
                         />
 

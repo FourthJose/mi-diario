@@ -10,8 +10,31 @@ import {
 } from 'recharts';
 import { Eye, EyeOff, RotateCcw, Tags } from 'lucide-react';
 import { DEFAULT_EVENT_CATEGORIES, getCategoryBadgeStyle, getHappinessMeta } from '../utils/constants';
-import { compareYearMonth, formatMonthShort, getYearsSinceJan2016, normalizeYearMonth } from '../utils/dates';
+import {
+  compareYearMonth,
+  formatMonthShort,
+  getYearsSinceJan2016,
+  isEventFuture,
+  isEventUpcomingSoon,
+  normalizeYearMonth
+} from '../utils/dates';
 import SmartEllipsis from './SmartEllipsis';
+
+function getEventDotPosition(idx, total) {
+  const orbitRadius = 5;
+  const biRadius = 3.5;
+  if (total === 1) return { x: 0, y: 0 };
+  if (total === 2) {
+    return idx === 0
+      ? { x: -biRadius * 0.8, y: -biRadius * 0.8 }
+      : { x: biRadius * 0.8, y: biRadius * 0.8 };
+  }
+  const angle = (idx * 2 * Math.PI) / total - Math.PI / 2;
+  return {
+    x: Math.cos(angle + Math.PI / 4) * orbitRadius,
+    y: Math.sin(angle + Math.PI / 4) * orbitRadius
+  };
+}
 
 export default function HappinessChart({
   ratings = [],
@@ -39,12 +62,22 @@ export default function HappinessChart({
   const maxAvailableDate =
     sortedAllRatings[sortedAllRatings.length - 1]?.date || '2026-12';
 
+  const ratingDateSet = useMemo(
+    () => new Set(sortedAllRatings.map((r) => r.date)),
+    [sortedAllRatings]
+  );
+
   const years = useMemo(() => {
     const set = new Set();
     ratings.forEach((r) => set.add(normalizeYearMonth(r.date).slice(0, 4)));
-    events.forEach((e) => set.add(normalizeYearMonth(e.date).slice(0, 4)));
+    events.forEach((e) => {
+      const ym = normalizeYearMonth(e.date);
+      if (!isEventFuture(e) || ratingDateSet.has(ym)) {
+        set.add(ym.slice(0, 4));
+      }
+    });
     return Array.from(set).sort().reverse();
-  }, [ratings, events]);
+  }, [ratings, events, ratingDateSet]);
 
   const filteredEvents = useMemo(() => {
     if (!selectedCategory) return events;
@@ -127,20 +160,40 @@ export default function HappinessChart({
 
         {dateEvents.length > 0 && (
           <div className="mt-2 pt-2 border-t border-[#E6EFF3] space-y-1">
-            {dateEvents.map((ev) => (
-              <div key={ev.id} className="flex items-center gap-2 text-xs text-[#333333]">
-                <span
-                  className="w-2.5 h-2.5 rounded-full shrink-0"
-                  style={{ backgroundColor: ev.color || '#0084B4' }}
-                />
-                <SmartEllipsis
-                  as="span"
-                  lines={1}
-                  text={ev.title}
-                  className="font-semibold min-w-0 flex-1"
-                />
-              </div>
-            ))}
+            {dateEvents.map((ev) => {
+              const future = isEventFuture(ev);
+              const soon = isEventUpcomingSoon(ev);
+              return (
+                <div key={ev.id} className="flex items-center gap-2 text-xs text-[#333333]">
+                  {future ? (
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0 border-2 border-dashed bg-white"
+                      style={{ borderColor: ev.color || '#0084B4' }}
+                    />
+                  ) : (
+                    <span
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: ev.color || '#0084B4' }}
+                    />
+                  )}
+                  <SmartEllipsis
+                    as="span"
+                    lines={1}
+                    text={ev.title}
+                    className="font-semibold min-w-0 flex-1"
+                  />
+                  {soon ? (
+                    <span className="tw-soon-badge text-[9px] leading-none font-bold px-1.5 py-0.5 rounded-[3px] shrink-0">
+                      Próximo a suceder
+                    </span>
+                  ) : future ? (
+                    <span className="tw-future-badge text-[9px] leading-none font-bold px-1.5 py-0.5 rounded-[3px] shrink-0">
+                      Futuro
+                    </span>
+                  ) : null}
+                </div>
+              );
+            })}
             <p className="text-[11px] text-[#0084B4] font-semibold pt-0.5">
               {editMode ? 'Clic para ver o editar detalles' : 'Clic para ver detalles'}
             </p>
@@ -150,81 +203,192 @@ export default function HappinessChart({
     );
   };
 
+  const snapChartToPoint = useCallback(
+    (e, cx, cy, index, happiness) => {
+      const wrapper = e.currentTarget.closest('.recharts-wrapper');
+      const svg = e.currentTarget.ownerSVGElement;
+      if (!wrapper || !svg) return;
+
+      const svgRect = svg.getBoundingClientRect();
+      const svgWidth = svg.viewBox?.baseVal?.width || svg.clientWidth || svgRect.width;
+      const svgHeight = svg.viewBox?.baseVal?.height || svg.clientHeight || svgRect.height;
+      const scaleX = svgWidth > 0 ? svgRect.width / svgWidth : 1;
+      const scaleY = svgHeight > 0 ? svgRect.height / svgHeight : 1;
+
+      const targetX =
+        index === 0 ? Math.ceil(cx) : index === chartData.length - 1 ? Math.floor(cx) : cx;
+      const targetY = happiness >= 9.8 ? cy + 2 : happiness <= 0.2 ? cy - 2 : cy;
+
+      const clientX = svgRect.left + targetX * scaleX;
+      const clientY = svgRect.top + targetY * scaleY;
+
+      wrapper.dispatchEvent(
+        new MouseEvent('mousemove', {
+          bubbles: true,
+          cancelable: true,
+          view: window,
+          clientX,
+          clientY
+        })
+      );
+    },
+    [chartData.length]
+  );
+
   const renderDot = useCallback(
     (props) => {
-      const { cx, cy, payload } = props;
+      const { cx, cy, payload, index } = props;
       if (!showDots || !payload || cx == null || cy == null) return null;
 
       const dateEvents = eventsByDate.get(payload.date) || [];
       if (!dateEvents.length) return null;
 
       const baseRadius = 6;
-      const orbitRadius = 5;
-      const biRadius = 3.5;
-
-      const getPosition = (idx, total) => {
-        if (total === 1) return { x: 0, y: 0 };
-        if (total === 2) {
-          return idx === 0
-            ? { x: -biRadius * 0.8, y: -biRadius * 0.8 }
-            : { x: biRadius * 0.8, y: biRadius * 0.8 };
-        }
-        const angle = (idx * 2 * Math.PI) / total - Math.PI / 2;
-        return {
-          x: Math.cos(angle + Math.PI / 4) * orbitRadius,
-          y: Math.sin(angle + Math.PI / 4) * orbitRadius
-        };
-      };
 
       return (
         <g
           key={`dot-${payload.date}`}
           className="tw-event-dot outline-none select-none"
+          onMouseEnter={(e) => snapChartToPoint(e, cx, cy, index, payload.happiness)}
+          onMouseMove={(e) => {
+            e.stopPropagation();
+            snapChartToPoint(e, cx, cy, index, payload.happiness);
+          }}
           onClick={(e) => {
             e.stopPropagation();
             onSelectDate(payload.date);
           }}
         >
           {dateEvents.map((ev, idx) => {
-            const pos = getPosition(idx, dateEvents.length);
+            const pos = getEventDotPosition(idx, dateEvents.length);
+            const future = isEventFuture(ev);
+            const soon = isEventUpcomingSoon(ev);
+            const evColor = ev.color || '#0084B4';
             return (
               <g key={ev.id || idx}>
                 <circle
                   cx={cx + pos.x}
                   cy={cy + pos.y}
-                  r={15}
-                  fill={ev.color || '#0084B4'}
-                  className="tw-event-dot-halo"
-                />
-                <circle
-                  cx={cx + pos.x}
-                  cy={cy + pos.y}
-                  r={14}
+                  r={10}
                   fill="transparent"
                 />
-                <circle
-                  cx={cx + pos.x}
-                  cy={cy + pos.y}
-                  r={baseRadius}
-                  fill={ev.color || '#0084B4'}
-                  stroke="#ffffff"
-                  strokeWidth={2}
-                  className="tw-event-dot-core"
-                />
+                {future ? (
+                  <>
+                    {soon && (
+                      <circle
+                        cx={cx + pos.x}
+                        cy={cy + pos.y}
+                        r={9.5}
+                        fill="none"
+                        stroke="#D99B26"
+                        strokeWidth={1.5}
+                        strokeDasharray="2.5 2"
+                        style={{ pointerEvents: 'none' }}
+                      />
+                    )}
+                    <circle
+                      cx={cx + pos.x}
+                      cy={cy + pos.y}
+                      r={baseRadius}
+                      fill="#ffffff"
+                      stroke={evColor}
+                      strokeWidth={2.5}
+                      strokeDasharray="3 2"
+                      style={{ pointerEvents: 'none' }}
+                    />
+                    <circle
+                      cx={cx + pos.x}
+                      cy={cy + pos.y}
+                      r={2}
+                      fill={evColor}
+                      style={{ pointerEvents: 'none' }}
+                    />
+                  </>
+                ) : (
+                  <circle
+                    cx={cx + pos.x}
+                    cy={cy + pos.y}
+                    r={baseRadius}
+                    fill={evColor}
+                    stroke="#ffffff"
+                    strokeWidth={2}
+                    style={{ pointerEvents: 'none' }}
+                  />
+                )}
               </g>
             );
           })}
         </g>
       );
     },
-    [showDots, eventsByDate, onSelectDate]
+    [showDots, eventsByDate, onSelectDate, snapChartToPoint]
   );
 
   const renderActiveDot = useCallback(
     (props) => {
       if (!props || props.cx == null || props.cy == null) return null;
-      if (showDots && eventsByDate.get(props.payload?.date)?.length > 0) {
-        return null;
+      const dateEvents = showDots ? eventsByDate.get(props.payload?.date) || [] : [];
+      if (dateEvents.length > 0) {
+        return (
+          <g style={{ pointerEvents: 'none' }}>
+            {dateEvents.map((ev, idx) => {
+              const pos = getEventDotPosition(idx, dateEvents.length);
+              const future = isEventFuture(ev);
+              const soon = isEventUpcomingSoon(ev);
+              const evColor = ev.color || '#0084B4';
+              return (
+                <g key={ev.id || idx}>
+                  <circle
+                    cx={props.cx + pos.x}
+                    cy={props.cy + pos.y}
+                    r={15}
+                    fill={soon ? '#F59E0B' : evColor}
+                    opacity={future ? 0.22 : 0.25}
+                  />
+                  {future ? (
+                    <>
+                      {soon && (
+                        <circle
+                          cx={props.cx + pos.x}
+                          cy={props.cy + pos.y}
+                          r={11.5}
+                          fill="none"
+                          stroke="#D99B26"
+                          strokeWidth={1.75}
+                          strokeDasharray="3 2"
+                        />
+                      )}
+                      <circle
+                        cx={props.cx + pos.x}
+                        cy={props.cy + pos.y}
+                        r={8.5}
+                        fill="#ffffff"
+                        stroke={evColor}
+                        strokeWidth={2.75}
+                        strokeDasharray="4 2.5"
+                      />
+                      <circle
+                        cx={props.cx + pos.x}
+                        cy={props.cy + pos.y}
+                        r={2.75}
+                        fill={evColor}
+                      />
+                    </>
+                  ) : (
+                    <circle
+                      cx={props.cx + pos.x}
+                      cy={props.cy + pos.y}
+                      r={8.5}
+                      fill={evColor}
+                      stroke="#ffffff"
+                      strokeWidth={2}
+                    />
+                  )}
+                </g>
+              );
+            })}
+          </g>
+        );
       }
       return (
         <circle
@@ -234,7 +398,6 @@ export default function HappinessChart({
           fill="#0084B4"
           stroke="#ffffff"
           strokeWidth={2}
-          className="tw-chart-active-dot"
           style={{ pointerEvents: 'none' }}
         />
       );

@@ -6,11 +6,21 @@ import {
   Pencil,
   Trash2,
   Image as ImageIcon,
-  ArrowUpDown,
-  Tags
+  Tags,
+  Clock
 } from 'lucide-react';
 import { DEFAULT_EVENT_CATEGORIES, getCategoryBadgeStyle, getHappinessMeta } from '../utils/constants';
-import { compareYearMonth, formatMonthLong, normalizeYearMonth } from '../utils/dates';
+import {
+  compareNullableValues,
+  compareYearMonth,
+  formatMonthLong,
+  getCreatedTimestamp,
+  getModifiedTimestamp,
+  isEventFuture,
+  isEventUpcomingSoon,
+  matchesFutureEventFilter,
+  normalizeYearMonth
+} from '../utils/dates';
 import { stripHtmlToText } from '../utils/html';
 import SmartEllipsis from './SmartEllipsis';
 
@@ -27,7 +37,8 @@ export default function EventsView({
 }) {
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
-  const [sortOrder, setSortOrder] = useState('desc');
+  const [futureFilter, setFutureFilter] = useState('upcoming');
+  const [sortBy, setSortBy] = useState('date_desc');
 
   const ratingsMap = useMemo(() => {
     const map = new Map();
@@ -37,13 +48,23 @@ export default function EventsView({
     return map;
   }, [ratings]);
 
+  const upcomingSoonEvents = useMemo(
+    () =>
+      events
+        .filter((ev) => isEventUpcomingSoon(ev))
+        .sort((a, b) => compareYearMonth(a.date, b.date)),
+    [events]
+  );
+
   const filteredEvents = useMemo(() => {
     const q = query.trim().toLowerCase();
     return events
       .filter((ev) => {
         if (categoryFilter !== 'all' && ev.category !== categoryFilter) return false;
+        if (!matchesFutureEventFilter(ev, futureFilter)) return false;
         if (!q) return true;
-        const plain = stripHtmlToText(ev.description).toLowerCase();
+        const activeDesc = isEventFuture(ev) ? ev.futureDescription : ev.description;
+        const plain = stripHtmlToText(activeDesc).toLowerCase();
         return (
           ev.title.toLowerCase().includes(q) ||
           plain.includes(q) ||
@@ -52,10 +73,30 @@ export default function EventsView({
         );
       })
       .sort((a, b) => {
-        const cmp = compareYearMonth(a.date, b.date);
-        return sortOrder === 'desc' ? -cmp : cmp;
+        if (sortBy === 'date_desc' || sortBy === 'date_asc') {
+          const cmp = compareYearMonth(a.date, b.date);
+          return sortBy === 'date_desc' ? -cmp : cmp;
+        }
+        if (sortBy === 'alpha_asc') {
+          return (a.title || '').localeCompare(b.title || '', 'es', { sensitivity: 'base' });
+        }
+        if (sortBy === 'created_asc' || sortBy === 'created_desc') {
+          return compareNullableValues(
+            getCreatedTimestamp(a),
+            getCreatedTimestamp(b),
+            sortBy === 'created_asc' ? 'asc' : 'desc'
+          );
+        }
+        if (sortBy === 'edited_asc' || sortBy === 'edited_desc') {
+          return compareNullableValues(
+            getModifiedTimestamp(a),
+            getModifiedTimestamp(b),
+            sortBy === 'edited_asc' ? 'asc' : 'desc'
+          );
+        }
+        return 0;
       });
-  }, [events, query, categoryFilter, sortOrder]);
+  }, [events, query, categoryFilter, futureFilter, sortBy]);
 
   return (
     <section className="tw-card overflow-hidden">
@@ -125,17 +166,65 @@ export default function EventsView({
               ))}
             </select>
 
-            <button
-              type="button"
-              onClick={() => setSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'))}
-              className="tw-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold cursor-pointer"
+            <select
+              value={futureFilter}
+              onChange={(e) => setFutureFilter(e.target.value)}
+              aria-label="Filtrar eventos futuros"
+              className="tw-input px-3 py-1.5 text-xs font-bold text-[#333333] cursor-pointer"
             >
-              <ArrowUpDown size={13} className="text-[#666666]" />
-              <span>{sortOrder === 'desc' ? 'Más recientes' : 'Más antiguos'}</span>
-            </button>
+              <option value="none">Sin eventos futuros</option>
+              <option value="upcoming">Eventos próximos</option>
+              <option value="12m">Próximos 12 meses</option>
+              <option value="this_year">Este año</option>
+              <option value="next_year">Próximo año</option>
+              <option value="this_decade">Esta década</option>
+              <option value="all">Todos los eventos futuros</option>
+            </select>
+
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              aria-label="Ordenar eventos"
+              className="tw-input px-3 py-1.5 text-xs font-bold text-[#333333] cursor-pointer"
+            >
+              <option value="date_desc">Más reciente a más antiguo</option>
+              <option value="date_asc">Más antiguo a más reciente</option>
+              <option value="alpha_asc">Alfabético (A–Z)</option>
+              <option value="created_asc">Creación: ascendente</option>
+              <option value="created_desc">Creación: descendente</option>
+              <option value="edited_asc">Modificación: ascendente</option>
+              <option value="edited_desc">Modificación: descendente</option>
+            </select>
           </div>
         </div>
       </div>
+
+      {upcomingSoonEvents.length > 0 && (
+        <div className="tw-soon-banner px-4 sm:px-5 py-2.5 flex flex-wrap items-center gap-2 text-xs text-[#6B4300]">
+          <span className="inline-flex items-center gap-1.5 font-bold leading-none">
+            <Clock size={14} className="text-[#9E6500] shrink-0" />
+            <span className="leading-none translate-y-[0.5px]">Próximo a suceder:</span>
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {upcomingSoonEvents.map((ev) => {
+              const norm = normalizeYearMonth(ev.date);
+              return (
+                <button
+                  key={ev.id}
+                  type="button"
+                  onClick={() => onViewDate(norm)}
+                  className="tw-soon-badge inline-flex items-center justify-center gap-1 px-2 py-1 rounded-[3px] text-[11px] leading-none font-bold hover:brightness-95 cursor-pointer"
+                >
+                  <span className="leading-none translate-y-[0.5px]">
+                    {ev.title}{' '}
+                    <span className="opacity-75">({formatMonthLong(norm)})</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {filteredEvents.length === 0 ? (
         <div className="p-12 text-center bg-white">
@@ -149,16 +238,20 @@ export default function EventsView({
             const normDate = normalizeYearMonth(ev.date);
             const monthRating = ratingsMap.get(normDate);
             const meta = monthRating !== undefined ? getHappinessMeta(monthRating) : null;
-            const excerpt = stripHtmlToText(ev.description);
+            const future = isEventFuture(ev);
+            const upcomingSoon = isEventUpcomingSoon(ev);
+            const excerpt = stripHtmlToText(future ? ev.futureDescription : ev.description);
             const imgs = Array.isArray(ev.images) ? ev.images : [];
 
             return (
               <article
                 key={ev.id}
-                className="flex hover:bg-[#F2F9FC] transition-colors"
+                className={`flex transition-colors ${
+                  future ? 'bg-[#F6FBFE] hover:bg-[#ECF6FC]' : 'hover:bg-[#F2F9FC]'
+                }`}
               >
                 <div
-                  className="w-1.5 shrink-0"
+                  className={`w-1.5 shrink-0 ${future ? 'tw-future-stripe' : ''}`}
                   style={{ backgroundColor: ev.color || '#0084B4' }}
                 />
                 <div className="flex-1 px-4 sm:px-5 py-4 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
@@ -179,14 +272,31 @@ export default function EventsView({
                           {ev.category}
                         </span>
                       )}
+                      {future && (
+                        <span className="tw-future-badge inline-flex items-center justify-center gap-1 px-2 py-1 rounded-[3px] text-[11px] leading-none font-bold">
+                          <Clock size={11} className="shrink-0" />
+                          <span className="leading-none translate-y-[0.5px]">Evento futuro</span>
+                        </span>
+                      )}
+                      {upcomingSoon && (
+                        <span className="tw-soon-badge inline-flex items-center justify-center gap-1 px-2 py-1 rounded-[3px] text-[11px] leading-none font-bold">
+                          <Clock size={11} className="shrink-0" />
+                          <span className="leading-none translate-y-[0.5px]">Próximo a suceder</span>
+                        </span>
+                      )}
                       {meta && (
                         <span className={`text-[11px] font-bold px-2 py-0.5 rounded-[3px] border ${meta.bgClass}`}>
                           {monthRating.toFixed(2)} / 10
                         </span>
                       )}
-                      {ev.edited_date && (
+                      {(ev.hasBeenEdited
+                        ? ev.edited_date || ev.created_date
+                        : ev.created_date || ev.edited_date) && (
                         <span className="text-[11px] text-[#999999]">
-                          · Editado el {ev.edited_date}
+                          ·{' '}
+                          {ev.hasBeenEdited
+                            ? `Editado el ${ev.edited_date || ev.created_date}`
+                            : `Creado el ${ev.created_date || ev.edited_date}`}
                         </span>
                       )}
                     </div>
@@ -195,12 +305,23 @@ export default function EventsView({
                       {ev.title}
                     </h3>
 
-                    <SmartEllipsis
-                      as="p"
-                      lines={2}
-                      text={excerpt || 'Sin descripción.'}
-                      className="text-[13px] text-[#555555] mt-1.5 leading-relaxed"
-                    />
+                    {future ? (
+                      <SmartEllipsis
+                        as="p"
+                        lines={2}
+                        text={excerpt || 'Sin descripción futura.'}
+                        className={`tw-future-prose text-[13px] mt-1.5 pl-2.5 border-l-2 border-dashed border-[#8EC1DA] leading-relaxed ${
+                          excerpt ? 'text-[#35556B]' : 'italic text-[#6B8FA3]'
+                        }`}
+                      />
+                    ) : (
+                      <SmartEllipsis
+                        as="p"
+                        lines={2}
+                        text={excerpt || ''}
+                        className="text-[13px] text-[#555555] mt-1.5 leading-relaxed"
+                      />
+                    )}
 
                     {imgs.length > 0 && (
                       <div className="mt-2.5 flex items-center gap-2">

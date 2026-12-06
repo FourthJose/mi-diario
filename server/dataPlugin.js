@@ -2,8 +2,35 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 
-const DATA_FILE = path.resolve(process.cwd(), 'data', 'happiness-data.json');
-const TEMP_FILE = path.resolve(process.cwd(), 'data', 'happiness-data.json.tmp');
+const DATA_DIR = path.resolve(process.cwd(), 'data');
+const CATEGORIES_DIR = path.join(DATA_DIR, 'categories');
+const LEGACY_DATA_FILE = path.join(DATA_DIR, 'happiness-data.json');
+
+const DATA_FILES = {
+  happiness: path.join(DATA_DIR, 'happiness.json'),
+  characters: path.join(DATA_DIR, 'characters.json'),
+  goals: path.join(DATA_DIR, 'goals.json'),
+  eventCategories: path.join(CATEGORIES_DIR, 'events.json'),
+  characterFranchises: path.join(CATEGORIES_DIR, 'characters.json'),
+  goalCategories: path.join(CATEGORIES_DIR, 'goals.json')
+};
+
+const DEFAULT_PAYLOADS = {
+  happiness: { ratings: [], events: [] },
+  characters: { characters: [] },
+  goals: { goals: [] },
+  eventCategories: { categories: [] },
+  characterFranchises: { franchiseLogos: [] },
+  goalCategories: { goalCategories: [] }
+};
+
+let writeQueue = Promise.resolve();
+
+function enqueueWrite(task) {
+  const next = writeQueue.then(task, task);
+  writeQueue = next.catch(() => {});
+  return next;
+}
 const UPLOADS_DIR = path.resolve(process.cwd(), 'public', 'uploads');
 
 const MAX_BODY_BYTES = 25 * 1024 * 1024;
@@ -73,16 +100,89 @@ function compareYearMonth(a, b) {
   return String(a || '').localeCompare(String(b || ''));
 }
 
-async function ensureDataFile() {
+async function fileExists(filePath) {
   try {
-    await fs.promises.access(DATA_FILE, fs.constants.F_OK);
+    await fs.promises.access(filePath, fs.constants.F_OK);
+    return true;
   } catch {
-    await fs.promises.mkdir(path.dirname(DATA_FILE), { recursive: true });
-    await fs.promises.writeFile(
-      DATA_FILE,
-      JSON.stringify({ ratings: [], events: [] }, null, 2) + '\n',
-      'utf8'
-    );
+    return false;
+  }
+}
+
+async function writeJsonAtomic(filePath, payload) {
+  await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
+  const tmpPath = `${filePath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  try {
+    await fs.promises.writeFile(tmpPath, JSON.stringify(payload, null, 2) + '\n', 'utf8');
+    await fs.promises.rename(tmpPath, filePath);
+  } catch (err) {
+    await fs.promises.unlink(tmpPath).catch(() => {});
+    throw err;
+  }
+}
+
+async function readJsonFile(filePath, fallback) {
+  try {
+    const raw = await fs.promises.readFile(filePath, 'utf8');
+    return JSON.parse(raw);
+  } catch (err) {
+    if (err?.code === 'ENOENT') {
+      return fallback;
+    }
+    throw err;
+  }
+}
+
+function extractArray(parsed, key, fallback = []) {
+  if (Array.isArray(parsed)) return parsed;
+  if (parsed && Array.isArray(parsed[key])) return parsed[key];
+  return fallback;
+}
+
+async function ensureDataFiles() {
+  const hasHappiness = await fileExists(DATA_FILES.happiness);
+  if (!hasHappiness && (await fileExists(LEGACY_DATA_FILE))) {
+    const legacy = await readJsonFile(LEGACY_DATA_FILE, {});
+    await enqueueWrite(async () => {
+      await Promise.all([
+        writeJsonAtomic(DATA_FILES.happiness, {
+          ratings: Array.isArray(legacy.ratings) ? legacy.ratings : [],
+          events: Array.isArray(legacy.events) ? legacy.events : []
+        }),
+        writeJsonAtomic(DATA_FILES.characters, {
+          characters: Array.isArray(legacy.characters) ? legacy.characters : []
+        }),
+        writeJsonAtomic(DATA_FILES.goals, {
+          goals: Array.isArray(legacy.goals) ? legacy.goals : []
+        }),
+        writeJsonAtomic(DATA_FILES.eventCategories, {
+          categories: Array.isArray(legacy.categories) ? legacy.categories : []
+        }),
+        writeJsonAtomic(DATA_FILES.characterFranchises, {
+          franchiseLogos: Array.isArray(legacy.franchiseLogos) ? legacy.franchiseLogos : []
+        }),
+        writeJsonAtomic(DATA_FILES.goalCategories, {
+          goalCategories: Array.isArray(legacy.goalCategories) ? legacy.goalCategories : []
+        })
+      ]);
+    });
+    return;
+  }
+
+  const missingEntries = [];
+  for (const [key, filePath] of Object.entries(DATA_FILES)) {
+    if (!(await fileExists(filePath))) {
+      missingEntries.push([filePath, DEFAULT_PAYLOADS[key]]);
+    }
+  }
+  if (missingEntries.length > 0) {
+    await enqueueWrite(async () => {
+      for (const [filePath, defaultPayload] of missingEntries) {
+        if (!(await fileExists(filePath))) {
+          await writeJsonAtomic(filePath, defaultPayload);
+        }
+      }
+    });
   }
 }
 
@@ -92,18 +192,37 @@ function attachMiddleware(middlewares) {
 
     if (urlPath === '/api/data' && req.method === 'GET') {
       try {
-        await ensureDataFile();
-        const raw = await fs.promises.readFile(DATA_FILE, 'utf8');
-        const parsed = JSON.parse(raw);
+        await ensureDataFiles();
+        const [
+          happinessJson,
+          charactersJson,
+          goalsJson,
+          eventCategoriesJson,
+          characterFranchisesJson,
+          goalCategoriesJson
+        ] = await Promise.all([
+          readJsonFile(DATA_FILES.happiness, DEFAULT_PAYLOADS.happiness),
+          readJsonFile(DATA_FILES.characters, DEFAULT_PAYLOADS.characters),
+          readJsonFile(DATA_FILES.goals, DEFAULT_PAYLOADS.goals),
+          readJsonFile(DATA_FILES.eventCategories, DEFAULT_PAYLOADS.eventCategories),
+          readJsonFile(DATA_FILES.characterFranchises, DEFAULT_PAYLOADS.characterFranchises),
+          readJsonFile(DATA_FILES.goalCategories, DEFAULT_PAYLOADS.goalCategories)
+        ]);
+
+        const eventCategories = extractArray(eventCategoriesJson, 'categories', null);
+        const goalCategories = extractArray(goalCategoriesJson, 'goalCategories', null);
+
         sendJson(res, 200, {
-          categories: Array.isArray(parsed.categories) ? parsed.categories : null,
-          ratings: Array.isArray(parsed.ratings) ? parsed.ratings : [],
-          events: Array.isArray(parsed.events) ? parsed.events : [],
-          characters: Array.isArray(parsed.characters) ? parsed.characters : [],
-          franchiseLogos: Array.isArray(parsed.franchiseLogos) ? parsed.franchiseLogos : []
+          categories: eventCategories && eventCategories.length > 0 ? eventCategories : null,
+          goalCategories: goalCategories && goalCategories.length > 0 ? goalCategories : null,
+          ratings: extractArray(happinessJson, 'ratings', []),
+          events: extractArray(happinessJson, 'events', []),
+          goals: extractArray(goalsJson, 'goals', []),
+          characters: extractArray(charactersJson, 'characters', []),
+          franchiseLogos: extractArray(characterFranchisesJson, 'franchiseLogos', [])
         });
       } catch (err) {
-        sendJson(res, 500, { error: err.message || 'No se pudo leer el archivo JSON' });
+        sendJson(res, 500, { error: err.message || 'No se pudieron leer los archivos JSON' });
       }
       return;
     }
@@ -116,21 +235,46 @@ function attachMiddleware(middlewares) {
           return;
         }
         const sortedRatings = [...body.ratings].sort((a, b) => compareYearMonth(a.date, b.date));
-        const normalized = {
-          ...(Array.isArray(body.categories) ? { categories: body.categories } : {}),
-          ratings: sortedRatings,
-          events: body.events,
-          characters: Array.isArray(body.characters) ? body.characters : [],
-          franchiseLogos: Array.isArray(body.franchiseLogos) ? body.franchiseLogos : []
-        };
 
-        await fs.promises.mkdir(path.dirname(DATA_FILE), { recursive: true });
-        await fs.promises.writeFile(TEMP_FILE, JSON.stringify(normalized, null, 2) + '\n', 'utf8');
-        await fs.promises.rename(TEMP_FILE, DATA_FILE);
+        await enqueueWrite(async () => {
+          const writes = [
+            writeJsonAtomic(DATA_FILES.happiness, {
+              ratings: sortedRatings,
+              events: body.events
+            }),
+            writeJsonAtomic(DATA_FILES.characters, {
+              characters: Array.isArray(body.characters) ? body.characters : []
+            }),
+            writeJsonAtomic(DATA_FILES.goals, {
+              goals: Array.isArray(body.goals) ? body.goals : []
+            }),
+            writeJsonAtomic(DATA_FILES.characterFranchises, {
+              franchiseLogos: Array.isArray(body.franchiseLogos) ? body.franchiseLogos : []
+            })
+          ];
+
+          if (Array.isArray(body.categories)) {
+            writes.push(
+              writeJsonAtomic(DATA_FILES.eventCategories, {
+                categories: body.categories
+              })
+            );
+          }
+
+          if (Array.isArray(body.goalCategories)) {
+            writes.push(
+              writeJsonAtomic(DATA_FILES.goalCategories, {
+                goalCategories: body.goalCategories
+              })
+            );
+          }
+
+          await Promise.all(writes);
+        });
 
         sendJson(res, 200, { ok: true, savedAt: new Date().toISOString() });
       } catch (err) {
-        sendJson(res, 500, { error: err.message || 'No se pudo guardar el archivo JSON' });
+        sendJson(res, 500, { error: err.message || 'No se pudieron guardar los archivos JSON' });
       }
       return;
     }
