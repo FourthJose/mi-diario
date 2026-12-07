@@ -1,0 +1,200 @@
+package com.josedavid.midiario;
+
+import android.appwidget.AppWidgetManager;
+import android.content.Intent;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.os.Bundle;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import androidx.appcompat.app.AppCompatActivity;
+import java.util.List;
+
+/**
+ * Selector nativo de horario para el widget, respetando los permisos del rol actual.
+ */
+public class ScheduleWidgetPickerActivity extends AppCompatActivity {
+
+    private int appWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setResult(RESULT_CANCELED);
+        setContentView(R.layout.activity_schedule_widget_picker);
+
+        Intent intent = getIntent();
+        if (intent != null) {
+            appWidgetId = intent.getIntExtra(
+                    AppWidgetManager.EXTRA_APPWIDGET_ID,
+                    AppWidgetManager.INVALID_APPWIDGET_ID
+            );
+        }
+
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
+            finish();
+            return;
+        }
+
+        TextView subtitleView = findViewById(R.id.picker_subtitle);
+        LinearLayout listContainer = findViewById(R.id.picker_list_container);
+        LinearLayout emptyState = findViewById(R.id.picker_empty_state);
+        TextView emptyText = findViewById(R.id.picker_empty_text);
+        TextView openAppBtn = findViewById(R.id.picker_open_app_button);
+        TextView cancelBtn = findViewById(R.id.picker_cancel_button);
+
+        cancelBtn.setOnClickListener(v -> finish());
+        openAppBtn.setOnClickListener(v -> {
+            Intent launch = new Intent(this, MainActivity.class);
+            launch.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            startActivity(launch);
+            finish();
+        });
+
+        ScheduleWidgetStore.WidgetSnapshot snapshot = ScheduleWidgetStore.loadSnapshot(this);
+        List<ScheduleWidgetStore.WidgetSchedule> available =
+                ScheduleWidgetStore.getAvailableSchedules(snapshot);
+        String currentSelected = ScheduleWidgetStore.getSelectedScheduleId(this, appWidgetId);
+
+        if (!snapshot.loggedIn || !snapshot.authorized) {
+            boolean isPending = "pending".equals(snapshot.authReason);
+            subtitleView.setText("Acceso restringido");
+            listContainer.setVisibility(View.GONE);
+            emptyState.setVisibility(View.VISIBLE);
+            emptyText.setText(
+                    isPending
+                            ? "Actualmente no tienes permitido ver el diario de Jose.\nTu solicitud está pendiente de autorización por un administrador."
+                            : "Actualmente no tienes permitido ver el diario de Jose.\nAbre la app para iniciar sesión o enviar tu solicitud de acceso."
+            );
+            openAppBtn.setText(isPending ? "Ver solicitud en la app" : "Abrir app y solicitar acceso");
+            return;
+        }
+
+        subtitleView.setText(
+                snapshot.isPrivileged()
+                        ? "Cuenta Admin / Owner · Todos los horarios disponibles"
+                        : "Modo vista · Horarios en curso y próximos"
+        );
+
+        if (available.isEmpty()) {
+            listContainer.setVisibility(View.GONE);
+            emptyState.setVisibility(View.VISIBLE);
+            emptyText.setText(
+                    snapshot.isPrivileged()
+                            ? "No hay horarios creados todavía. Crea uno desde la pestaña Agenda."
+                            : "No hay ningún horario en curso ni próximo disponible en este momento."
+            );
+            return;
+        }
+
+        listContainer.setVisibility(View.VISIBLE);
+        emptyState.setVisibility(View.GONE);
+        listContainer.removeAllViews();
+
+        int itemMarginBottom = dpToPx(8);
+        int padH = dpToPx(12);
+        int padV = dpToPx(10);
+
+        for (ScheduleWidgetStore.WidgetSchedule sch : available) {
+            boolean isSelected = sch.id.equals(currentSelected);
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setBackgroundResource(
+                    isSelected ? R.drawable.widget_item_selected_bg : R.drawable.widget_item_bg
+            );
+            row.setPadding(padH, padV, padH, padV);
+
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+            rowParams.bottomMargin = itemMarginBottom;
+            row.setLayoutParams(rowParams);
+
+            LinearLayout topLine = new LinearLayout(this);
+            topLine.setOrientation(LinearLayout.HORIZONTAL);
+            topLine.setGravity(Gravity.CENTER_VERTICAL);
+
+            TextView titleView = new TextView(this);
+            titleView.setText(sch.name);
+            titleView.setTextColor(0xFF222222);
+            titleView.setTypeface(null, Typeface.BOLD);
+            titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+            LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                    0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    1f
+            );
+            titleView.setLayoutParams(titleParams);
+            topLine.addView(titleView);
+
+            TextView badgeView = new TextView(this);
+            String badgeLabel = "En curso";
+            int badgeColor = 0xFF2F6B21;
+            int badgeBgColor = 0xFFEBF7E8;
+            if ("upcoming".equals(sch.status)) {
+                badgeLabel = sch.daysUntilStart == 1
+                        ? "Mañana"
+                        : "En " + Math.max(1, sch.daysUntilStart) + " días";
+                badgeColor = 0xFF7A5908;
+                badgeBgColor = 0xFFFFF4CC;
+            } else if ("past".equals(sch.status)) {
+                badgeLabel = "Finalizado";
+                badgeColor = 0xFF667788;
+                badgeBgColor = 0xFFF0F4F7;
+            }
+            badgeView.setText(badgeLabel);
+            badgeView.setTextColor(badgeColor);
+            badgeView.setBackgroundColor(badgeBgColor);
+            badgeView.setTypeface(null, Typeface.BOLD);
+            badgeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            badgeView.setPadding(dpToPx(6), dpToPx(2), dpToPx(6), dpToPx(2));
+            topLine.addView(badgeView);
+
+            row.addView(topLine);
+
+            if (sch.rangeLabel != null && !sch.rangeLabel.isEmpty()) {
+                TextView rangeView = new TextView(this);
+                rangeView.setText(sch.rangeLabel);
+                rangeView.setTextColor(0xFF556677);
+                rangeView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                rangeView.setPadding(0, dpToPx(3), 0, 0);
+                row.addView(rangeView);
+            }
+
+            TextView metaView = new TextView(this);
+            int blocksCount = sch.blocks != null ? sch.blocks.size() : 0;
+            String metaText = blocksCount + (blocksCount == 1 ? " bloque" : " bloques")
+                    + (isSelected ? " · Seleccionado" : "");
+            metaView.setText(metaText);
+            metaView.setTextColor(isSelected ? 0xFF056DA1 : Color.parseColor("#778899"));
+            metaView.setTypeface(null, isSelected ? Typeface.BOLD : Typeface.NORMAL);
+            metaView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            metaView.setPadding(0, dpToPx(2), 0, 0);
+            row.addView(metaView);
+
+            row.setOnClickListener(v -> {
+                ScheduleWidgetStore.setSelectedScheduleId(this, appWidgetId, sch.id);
+                ScheduleWidgetProvider.updateWidget(
+                        this,
+                        AppWidgetManager.getInstance(this),
+                        appWidgetId
+                );
+                Intent result = new Intent();
+                result.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
+                setResult(RESULT_OK, result);
+                finish();
+            });
+
+            listContainer.addView(row);
+        }
+    }
+
+    private int dpToPx(int dp) {
+        return Math.round(dp * getResources().getDisplayMetrics().density);
+    }
+}

@@ -2,11 +2,11 @@ import React, { useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Clock } from 'lucide-react';
 import {
   MONTH_NAMES_CAP_ES,
+  buildCalendarScheduleLayout,
   buildMonthCalendarWeeks,
   getEventsForDate,
   getOrderedWeekdays,
-  getTodayIso,
-  getWeekScheduleOverlays
+  getTodayIso
 } from '../utils/agenda';
 
 export default function AgendaCalendarView({
@@ -29,6 +29,11 @@ export default function AgendaCalendarView({
   const weeks = useMemo(
     () => buildMonthCalendarWeeks(cursor.year, cursor.month, todayIso, weekStartDay),
     [cursor.year, cursor.month, todayIso, weekStartDay]
+  );
+
+  const scheduleLayout = useMemo(
+    () => buildCalendarScheduleLayout(weeks, schedules, weekStartDay),
+    [weeks, schedules, weekStartDay]
   );
 
   const eventCountByIso = useMemo(() => {
@@ -122,7 +127,7 @@ export default function AgendaCalendarView({
 
       <div className="p-3 sm:p-5 bg-white">
         {/* Cabecera ordenada según inicio de la semana */}
-        <div className="grid grid-cols-7 gap-1.5 sm:gap-2 pb-2 border-b border-[#DCE7EE]">
+        <div className="grid grid-cols-7 pb-2 border-b border-[#DCE7EE]">
           {orderedDays.map((day) => (
             <div
               key={day.dayOfWeek}
@@ -133,82 +138,88 @@ export default function AgendaCalendarView({
           ))}
         </div>
 
-        {/* Semanas con capas de Horario Activo */}
-        <div className="divide-y divide-[#EEF4F8]">
-          {weeks.map((weekDays, wIdx) => {
-            const overlays = getWeekScheduleOverlays(weekDays, schedules, weekStartDay);
+        {/* Cuadrícula mensual con formas continuas de horarios conectados en 4 direcciones */}
+        <div className="grid grid-cols-7 pt-2">
+          {weeks.map((weekDays, wIdx) =>
+            weekDays.map((cell, cIdx) => {
+              const meta = scheduleLayout.cellMeta[wIdx]?.[cIdx] || null;
+              const belowMeta =
+                wIdx < weeks.length - 1
+                  ? scheduleLayout.cellMeta[wIdx + 1]?.[cIdx] || null
+                  : null;
+              const evCount = eventCountByIso.get(cell.iso) || 0;
+              const rowHasLabel = scheduleLayout.rowHasLabel[wIdx];
 
-            return (
-              <div key={wIdx} className="relative py-2.5 sm:py-3">
-                {/* Capa superpuesta translúcida de horario fijo activo */}
-                {overlays.length > 0 && (
-                  <div className="grid grid-cols-7 gap-1.5 sm:gap-2 mb-1 pointer-events-none">
-                    {overlays.map((ov) => (
-                      <div
-                        key={`${ov.scheduleId}-${ov.startCol}`}
-                        style={{
-                          gridColumn: `${ov.startCol + 1} / span ${ov.span}`
-                        }}
-                        className="relative"
-                      >
-                        <div className="px-2 py-0.5 rounded-[4px] border border-[#72B7D9]/70 bg-[#2CAEE6]/14 text-[10px] font-bold text-[#05638F] truncate">
-                          horario {ov.scheduleName}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
+              const borderColor = 'rgba(90, 173, 214, 0.72)';
+              const overlayStyle = meta
+                ? {
+                    borderTop: meta.sameTop ? 'none' : `1.5px solid ${borderColor}`,
+                    borderBottom: meta.sameBottom ? 'none' : `1.5px solid ${borderColor}`,
+                    borderLeft: meta.sameLeft ? 'none' : `1.5px solid ${borderColor}`,
+                    borderRight: meta.sameRight ? 'none' : `1.5px solid ${borderColor}`,
+                    borderTopLeftRadius: !meta.sameTop && !meta.sameLeft ? '10px' : '0px',
+                    borderTopRightRadius: !meta.sameTop && !meta.sameRight ? '10px' : '0px',
+                    borderBottomLeftRadius: !meta.sameBottom && !meta.sameLeft ? '10px' : '0px',
+                    borderBottomRightRadius: !meta.sameBottom && !meta.sameRight ? '10px' : '0px'
+                  }
+                : null;
 
-                <div className="relative grid grid-cols-7 gap-1.5 sm:gap-2">
-                  {/* Fondo translúcido vertical por columnas cubiertas por un horario vigente */}
-                  {overlays.map((ov) => (
+              return (
+                <div
+                  key={cell.iso}
+                  className={`relative flex items-center justify-center ${
+                    rowHasLabel ? 'pt-6 pb-2' : 'py-2.5'
+                  } ${
+                    !meta && !belowMeta && wIdx < weeks.length - 1
+                      ? 'border-b border-[#EEF4F8]'
+                      : ''
+                  }`}
+                >
+                  {meta && (
                     <div
-                      key={`bg-${ov.scheduleId}-${ov.startCol}`}
-                      style={{
-                        left: `calc(${(ov.startCol / 7) * 100}% + 2px)`,
-                        width: `calc(${(ov.span / 7) * 100}% - 4px)`
-                      }}
-                      className="pointer-events-none absolute inset-y-0 rounded-[8px] bg-[#2CAEE6]/10 border border-[#7EC3E3]/45"
+                      style={overlayStyle}
+                      className="pointer-events-none absolute inset-0 bg-[#2CAEE6]/13"
                     />
-                  ))}
+                  )}
 
-                  {weekDays.map((cell) => {
-                    const evCount = eventCountByIso.get(cell.iso) || 0;
-                    return (
-                      <div
-                        key={cell.iso}
-                        className="relative z-10 flex items-center justify-center py-1"
+                  {meta?.label && (
+                    <div
+                      style={{
+                        width: `calc(${meta.label.span * 100}% - 8px)`
+                      }}
+                      className="pointer-events-none absolute top-1 left-1 z-20 px-2 py-0.5 rounded-[4px] border border-[#72B7D9]/75 bg-[#E7F6FD]/95 text-[10px] font-bold text-[#05638F] truncate shadow-2xs"
+                    >
+                      {meta.label.text}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => onSelectDay(cell.iso)}
+                    title={`Ver itinerario del ${cell.day}/${cell.month}/${cell.year}`}
+                    className={`relative z-10 w-10 h-10 sm:w-12 sm:h-12 rounded-full border flex items-center justify-center text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                      cell.isToday
+                        ? 'bg-gradient-to-b from-[#E3F4FC] to-[#C8EAFA] border-[#1A9CD8] text-[#045C87] ring-2 ring-[#64C3EE]/55 shadow-[0_1px_3px_rgba(0,132,180,0.22)]'
+                        : cell.inCurrentMonth
+                        ? 'bg-white/95 border-[#C4D6E0] text-[#222222] hover:border-[#0084B4] hover:bg-[#EDF6FA] shadow-[0_1px_2px_rgba(0,0,0,0.05)]'
+                        : 'bg-[#F5F8FA]/80 border-[#DCE6EC] text-[#99AAB5] opacity-65 hover:opacity-100 hover:border-[#8EC1DA]'
+                    }`}
+                  >
+                    <span>{cell.day}</span>
+
+                    {evCount > 0 && (
+                      <span
+                        className="absolute -bottom-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-gradient-to-b from-[#2BB3E8] to-[#0284BA] text-white text-[10px] leading-none font-bold border border-white flex items-center justify-center shadow-xs tabular-nums"
+                        title={`${evCount} ${evCount === 1 ? 'evento' : 'eventos'}`}
                       >
-                        <button
-                          type="button"
-                          onClick={() => onSelectDay(cell.iso)}
-                          title={`Ver itinerario del ${cell.day}/${cell.month}/${cell.year}`}
-                          className={`relative w-10 h-10 sm:w-12 sm:h-12 rounded-full border flex items-center justify-center text-xs sm:text-sm font-bold transition-all cursor-pointer ${
-                            cell.isToday
-                              ? 'bg-gradient-to-b from-[#E3F4FC] to-[#C8EAFA] border-[#1A9CD8] text-[#045C87] ring-2 ring-[#64C3EE]/55 shadow-[0_1px_3px_rgba(0,132,180,0.22)]'
-                              : cell.inCurrentMonth
-                              ? 'bg-white/95 border-[#C4D6E0] text-[#222222] hover:border-[#0084B4] hover:bg-[#EDF6FA] shadow-[0_1px_2px_rgba(0,0,0,0.05)]'
-                              : 'bg-[#F5F8FA]/80 border-[#DCE6EC] text-[#99AAB5] opacity-65 hover:opacity-100 hover:border-[#8EC1DA]'
-                          }`}
-                        >
-                          <span>{cell.day}</span>
-
-                          {evCount > 0 && (
-                            <span
-                              className="absolute -bottom-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-gradient-to-b from-[#2BB3E8] to-[#0284BA] text-white text-[10px] leading-none font-bold border border-white flex items-center justify-center shadow-xs tabular-nums"
-                              title={`${evCount} ${evCount === 1 ? 'evento' : 'eventos'}`}
-                            >
-                              {evCount}
-                            </span>
-                          )}
-                        </button>
-                      </div>
-                    );
-                  })}
+                        {evCount}
+                      </span>
+                    )}
+                  </button>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })
+          )}
         </div>
       </div>
     </section>

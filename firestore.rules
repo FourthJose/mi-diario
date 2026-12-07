@@ -85,6 +85,10 @@ service cloud.firestore {
       allow read: if isApproved();
       allow write: if canEditDiary();
     }
+    match /appMeta/{docId} {
+      allow read: if isApproved();
+      allow write: if isOwner();
+    }
 
     // Índice de exclusividad de nombres de usuario
     match /usernames/{usernameLower} {

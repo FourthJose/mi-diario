@@ -1,5 +1,17 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { X, Save, Trash2, Pencil, Clock, CalendarDays, Layers, Repeat } from 'lucide-react';
+import {
+  X,
+  Save,
+  Trash2,
+  Pencil,
+  Clock,
+  CalendarDays,
+  Layers,
+  Repeat,
+  Plus,
+  MapPin,
+  Users
+} from 'lucide-react';
 import { isLightColor } from '../utils/constants';
 import {
   AGENDA_COLOR_PRESETS,
@@ -8,7 +20,9 @@ import {
   buildTimeOptions,
   formatEventRecurrenceSummary,
   formatEventTimeLabel,
+  formatGroupTag,
   formatMinutesTo12h,
+  formatRoomTag,
   formatScheduleRangeLabel,
   getMonthWeeks,
   getOrderedWeekdays,
@@ -161,7 +175,7 @@ export function SchedulePeriodModal({
           endMode === 'week'
             ? { month: endWeekMonth, week: Number(endWeekNum) || -1 }
             : null,
-        blocks: Array.isArray(initialSchedule?.blocks) ? initialSchedule.blocks : [],
+        subjects: Array.isArray(initialSchedule?.subjects) ? initialSchedule.subjects : [],
         createdAt: initialSchedule?.createdAt || nowIso,
         updatedAt: nowIso
       });
@@ -394,9 +408,22 @@ export function SchedulePeriodModal({
   );
 }
 
+function createNewSlot(dayOfWeek = 0, startMin = 480, room = '', suffix = '') {
+  const s = Math.max(0, Math.min(1410, Number(startMin) || 480));
+  return {
+    id: `slt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}${suffix}`,
+    dayOfWeek: Math.max(0, Math.min(6, Number(dayOfWeek) || 0)),
+    startMin: s,
+    endMin: Math.min(1440, s + 60),
+    room: String(room || '')
+  };
+}
+
 export function ScheduleBlockModal({
   open,
-  initialBlock,
+  initialSubject = null,
+  focusedSlotId = null,
+  existingSubjects = [],
   defaultDayOfWeek = 0,
   defaultStartMin = 480,
   scheduleName = '',
@@ -405,36 +432,55 @@ export function ScheduleBlockModal({
   onDelete,
   onClose
 }) {
-  const isEditing = Boolean(initialBlock);
+  const isEditingSubject = Boolean(initialSubject);
   const orderedDays = useMemo(() => getOrderedWeekdays(weekStartDay), [weekStartDay]);
 
+  const [selectedExistingId, setSelectedExistingId] = useState('');
   const [title, setTitle] = useState('');
+  const [group, setGroup] = useState('');
   const [details, setDetails] = useState('');
-  const [dayOfWeek, setDayOfWeek] = useState(0);
-  const [startMin, setStartMin] = useState(480);
-  const [endMin, setEndMin] = useState(540);
   const [color, setColor] = useState('#0084B4');
+  const [slots, setSlots] = useState([]);
+  const [highlightSlotId, setHighlightSlotId] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!open) return;
-    setTitle(initialBlock?.title || '');
-    setDetails(initialBlock?.details || '');
-    setDayOfWeek(
-      initialBlock?.dayOfWeek !== undefined ? Number(initialBlock.dayOfWeek) : defaultDayOfWeek
-    );
-    const s = initialBlock?.startMin !== undefined ? Number(initialBlock.startMin) : defaultStartMin;
-    const e =
-      initialBlock?.endMin !== undefined
-        ? Number(initialBlock.endMin)
-        : Math.min(1440, s + 60);
-    setStartMin(s);
-    setEndMin(e > s ? e : Math.min(1440, s + 30));
-    setColor(initialBlock?.color || '#0084B4');
+    if (initialSubject) {
+      setSelectedExistingId('');
+      setTitle(initialSubject.title || '');
+      setGroup(initialSubject.group || '');
+      setDetails(initialSubject.details || '');
+      setColor(initialSubject.color || '#0084B4');
+      const clonedSlots =
+        Array.isArray(initialSubject.slots) && initialSubject.slots.length > 0
+          ? initialSubject.slots.map((sl, idx) => ({
+              id: String(sl.id || `slt-${idx}`),
+              dayOfWeek: Number(sl.dayOfWeek) || 0,
+              startMin: Number(sl.startMin) ?? defaultStartMin,
+              endMin:
+                Number(sl.endMin) > Number(sl.startMin)
+                  ? Number(sl.endMin)
+                  : Math.min(1440, (Number(sl.startMin) || defaultStartMin) + 60),
+              room: sl.room || ''
+            }))
+          : [createNewSlot(defaultDayOfWeek, defaultStartMin, '')];
+      setSlots(clonedSlots);
+      setHighlightSlotId(focusedSlotId || clonedSlots[0]?.id || null);
+    } else {
+      const initialSlot = createNewSlot(defaultDayOfWeek, defaultStartMin, '');
+      setSelectedExistingId('');
+      setTitle('');
+      setGroup('');
+      setDetails('');
+      setColor('#0084B4');
+      setSlots([initialSlot]);
+      setHighlightSlotId(initialSlot.id);
+    }
     setSaving(false);
     setError('');
-  }, [open, initialBlock, defaultDayOfWeek, defaultStartMin]);
+  }, [open, initialSubject, focusedSlotId, defaultDayOfWeek, defaultStartMin]);
 
   useEffect(() => {
     if (!open) return;
@@ -447,56 +493,144 @@ export function ScheduleBlockModal({
 
   if (!open) return null;
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    const trimmed = title.trim();
-    if (!trimmed) {
-      setError('El nombre del bloque es obligatorio.');
+  const handleSelectExistingSubject = (subjectId) => {
+    setSelectedExistingId(subjectId);
+    setError('');
+    if (!subjectId) {
+      const freshSlot = createNewSlot(defaultDayOfWeek, defaultStartMin, '');
+      setTitle('');
+      setGroup('');
+      setDetails('');
+      setColor('#0084B4');
+      setSlots([freshSlot]);
+      setHighlightSlotId(freshSlot.id);
       return;
     }
-    if (endMin <= startMin) {
-      setError('La hora de fin debe ser posterior a la hora de inicio.');
+
+    const found = existingSubjects.find((s) => s.id === subjectId);
+    if (!found) return;
+    const cloned = (found.slots || []).map((sl, idx) => ({
+      id: String(sl.id || `slt-${idx}`),
+      dayOfWeek: Number(sl.dayOfWeek) || 0,
+      startMin: Number(sl.startMin) ?? 480,
+      endMin: Number(sl.endMin) ?? 540,
+      room: sl.room || ''
+    }));
+    const lastRoom = cloned[cloned.length - 1]?.room || '';
+    const appendedSlot = createNewSlot(defaultDayOfWeek, defaultStartMin, lastRoom, '-new');
+    setTitle(found.title || '');
+    setGroup(found.group || '');
+    setDetails(found.details || '');
+    setColor(found.color || '#0084B4');
+    setSlots([...cloned, appendedSlot]);
+    setHighlightSlotId(appendedSlot.id);
+  };
+
+  const handleAddSlot = () => {
+    const last = slots[slots.length - 1];
+    let nextDay = defaultDayOfWeek;
+    if (last && orderedDays.length > 0) {
+      const curOrderIdx = orderedDays.findIndex((d) => d.dayOfWeek === Number(last.dayOfWeek));
+      const nextOrderIdx = curOrderIdx >= 0 ? (curOrderIdx + 1) % orderedDays.length : 0;
+      nextDay = orderedDays[nextOrderIdx].dayOfWeek;
+    }
+    const baseStart = last ? Number(last.startMin) : defaultStartMin;
+    const duration = last ? Math.max(30, Number(last.endMin) - Number(last.startMin)) : 60;
+    const created = {
+      id: `slt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}-${slots.length}`,
+      dayOfWeek: nextDay,
+      startMin: baseStart,
+      endMin: Math.min(1440, baseStart + duration),
+      room: last?.room || ''
+    };
+    setSlots((prev) => [...prev, created]);
+    setHighlightSlotId(created.id);
+  };
+
+  const handleUpdateSlot = (slotId, patch) => {
+    setSlots((prev) =>
+      prev.map((sl) => {
+        if (sl.id !== slotId) return sl;
+        const next = { ...sl, ...patch };
+        if (patch.startMin !== undefined && Number(next.endMin) <= Number(patch.startMin)) {
+          next.endMin = Math.min(1440, Number(patch.startMin) + 60);
+        }
+        return next;
+      })
+    );
+  };
+
+  const handleRemoveSlot = (slotId) => {
+    if (slots.length <= 1) return;
+    setSlots((prev) => prev.filter((sl) => sl.id !== slotId));
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) {
+      setError('El nombre de la asignatura o actividad es obligatorio.');
       return;
+    }
+    if (slots.length === 0) {
+      setError('Debes agregar al menos un horario.');
+      return;
+    }
+    for (let i = 0; i < slots.length; i++) {
+      if (Number(slots[i].endMin) <= Number(slots[i].startMin)) {
+        setError(`En el horario #${i + 1}, la hora de fin debe ser posterior al inicio.`);
+        return;
+      }
     }
 
     setSaving(true);
     setError('');
     try {
+      const targetSubjectId = initialSubject?.id || selectedExistingId || '';
       await onSave({
         id:
-          initialBlock?.id ||
-          `blk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-        dayOfWeek: Number(dayOfWeek),
-        startMin: Number(startMin),
-        endMin: Number(endMin),
-        title: trimmed,
+          targetSubjectId ||
+          `sub-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+        title: trimmedTitle,
+        group: group.trim(),
+        color,
         details: details.trim(),
-        color
+        slots: slots.map((sl) => ({
+          id: sl.id,
+          dayOfWeek: Number(sl.dayOfWeek),
+          startMin: Number(sl.startMin),
+          endMin: Number(sl.endMin),
+          room: String(sl.room || '').trim()
+        }))
       });
     } catch (err) {
-      setError(err.message || 'No se pudo guardar el bloque.');
+      setError(err.message || 'No se pudo guardar la asignatura.');
       setSaving(false);
     }
   };
 
   const handleDelete = async () => {
-    if (!initialBlock || !onDelete || saving) return;
+    if (!initialSubject || !onDelete || saving) return;
     setSaving(true);
     try {
-      await onDelete(initialBlock);
+      await onDelete(initialSubject);
     } catch (err) {
-      setError(err.message || 'No se pudo eliminar el bloque.');
+      setError(err.message || 'No se pudo eliminar la asignatura.');
       setSaving(false);
     }
   };
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3 sm:p-5">
-      <div className="tw-modal max-w-md w-full max-h-[90vh] flex flex-col overflow-hidden">
+      <div className="tw-modal max-w-2xl w-full max-h-[92vh] flex flex-col overflow-hidden">
         <div className="tw-modal-header px-5 py-3.5 flex items-center justify-between shrink-0">
           <div>
             <h2 className="tw-emboss text-[16px] font-bold text-[#222222]">
-              {isEditing ? 'Editar bloque de horario' : 'Nuevo bloque de horario'}
+              {isEditingSubject
+                ? 'Editar asignatura y horarios'
+                : selectedExistingId
+                ? 'Agregar horario a asignatura'
+                : 'Nueva asignatura en el horario'}
             </h2>
             {scheduleName && (
               <p className="text-[11px] text-[#667788] mt-0.5">
@@ -522,82 +656,185 @@ export function ScheduleBlockModal({
             </div>
           )}
 
-          <div>
-            <label className="block text-xs font-bold text-[#444444] mb-1">
-              Nombre del bloque / actividad
-            </label>
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Ej. Cálculo Integral, Gimnasio, Trabajo..."
-              required
-              className="tw-input w-full px-3 py-2 text-sm font-medium"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div>
-              <label className="block text-xs font-bold text-[#444444] mb-1">Día</label>
+          {!isEditingSubject && existingSubjects.length > 0 && (
+            <div className="p-3 rounded-[5px] border border-[#C6DCE8] bg-[#EDF6FA] space-y-1.5">
+              <label className="block text-[11px] font-bold text-[#1A5878]">
+                ¿Agregar horario a una asignatura ya creada?
+              </label>
               <select
-                value={dayOfWeek}
-                onChange={(e) => setDayOfWeek(Number(e.target.value))}
-                className="tw-input w-full px-2.5 py-2 text-xs font-bold"
+                value={selectedExistingId}
+                onChange={(e) => handleSelectExistingSubject(e.target.value)}
+                className="tw-input w-full px-2.5 py-1.5 text-xs font-bold bg-white"
               >
-                {orderedDays.map((d) => (
-                  <option key={d.dayOfWeek} value={d.dayOfWeek}>
-                    {d.longLabel}
+                <option value="">+ Crear asignatura nueva</option>
+                {existingSubjects.map((sub) => (
+                  <option key={sub.id} value={sub.id}>
+                    {sub.title}
+                    {sub.group ? ` · ${formatGroupTag(sub.group)}` : ''} ({sub.slots?.length || 0}{' '}
+                    {(sub.slots?.length || 0) === 1 ? 'horario' : 'horarios'})
                   </option>
                 ))}
               </select>
             </div>
+          )}
 
-            <div>
-              <label className="block text-xs font-bold text-[#444444] mb-1">Inicio</label>
-              <select
-                value={startMin}
-                onChange={(e) => {
-                  const nextStart = Number(e.target.value);
-                  setStartMin(nextStart);
-                  if (endMin <= nextStart) {
-                    setEndMin(Math.min(1440, nextStart + 60));
-                  }
-                }}
-                className="tw-input w-full px-2.5 py-2 text-xs font-bold"
-              >
-                {TIME_OPTIONS.filter((o) => o.value < 1440).map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-2">
+              <label className="block text-xs font-bold text-[#444444] mb-1">
+                Asignatura / Actividad
+              </label>
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Ej. Cálculo Integral, Gimnasio, Trabajo..."
+                required
+                className="tw-input w-full px-3 py-2 text-sm font-medium"
+              />
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-[#444444] mb-1">Fin</label>
-              <select
-                value={endMin}
-                onChange={(e) => setEndMin(Number(e.target.value))}
-                className="tw-input w-full px-2.5 py-2 text-xs font-bold"
-              >
-                {TIME_OPTIONS.filter((o) => o.value > startMin).map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+              <label className="block text-xs font-bold text-[#444444] mb-1">
+                Grupo (opcional)
+              </label>
+              <input
+                type="text"
+                value={group}
+                onChange={(e) => setGroup(e.target.value)}
+                placeholder="Ej. D22, GR-23..."
+                className="tw-input w-full px-3 py-2 text-sm font-medium"
+              />
             </div>
           </div>
 
+          {/* Lista de horarios por día con su propio salón */}
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold text-[#222222]">
+                Horarios de esta asignatura ({slots.length})
+              </span>
+              <button
+                type="button"
+                onClick={handleAddSlot}
+                className="tw-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+              >
+                <Plus size={12} />
+                <span>Añadir otro horario</span>
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              {slots.map((sl, idx) => {
+                const isHighlighted = sl.id === highlightSlotId;
+                return (
+                  <div
+                    key={sl.id}
+                    className={`p-2.5 rounded-[5px] border transition-colors ${
+                      isHighlighted
+                        ? 'border-[#1A9CD8] bg-[#EDF6FA]'
+                        : 'border-[#D5E2E9] bg-[#F7FAFC]'
+                    }`}
+                  >
+                    <div className="grid grid-cols-2 sm:grid-cols-12 gap-2 items-end">
+                      <div className="sm:col-span-3">
+                        <label className="block text-[10px] font-bold text-[#556677] mb-0.5">
+                          Día #{idx + 1}
+                        </label>
+                        <select
+                          value={sl.dayOfWeek}
+                          onChange={(e) =>
+                            handleUpdateSlot(sl.id, { dayOfWeek: Number(e.target.value) })
+                          }
+                          className="tw-input w-full px-2 py-1.5 text-xs font-bold bg-white"
+                        >
+                          {orderedDays.map((d) => (
+                            <option key={d.dayOfWeek} value={d.dayOfWeek}>
+                              {d.longLabel}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-3">
+                        <label className="block text-[10px] font-bold text-[#556677] mb-0.5">
+                          Inicio
+                        </label>
+                        <select
+                          value={sl.startMin}
+                          onChange={(e) =>
+                            handleUpdateSlot(sl.id, { startMin: Number(e.target.value) })
+                          }
+                          className="tw-input w-full px-2 py-1.5 text-xs font-bold bg-white"
+                        >
+                          {TIME_OPTIONS.filter((o) => o.value < 1440).map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-3">
+                        <label className="block text-[10px] font-bold text-[#556677] mb-0.5">
+                          Fin
+                        </label>
+                        <select
+                          value={sl.endMin}
+                          onChange={(e) =>
+                            handleUpdateSlot(sl.id, { endMin: Number(e.target.value) })
+                          }
+                          className="tw-input w-full px-2 py-1.5 text-xs font-bold bg-white"
+                        >
+                          {TIME_OPTIONS.filter((o) => o.value > sl.startMin).map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="col-span-2 sm:col-span-3 flex items-end gap-1.5">
+                        <div className="flex-1 min-w-0">
+                          <label className="block text-[10px] font-bold text-[#556677] mb-0.5">
+                            Salón (opcional)
+                          </label>
+                          <input
+                            type="text"
+                            value={sl.room}
+                            onChange={(e) => handleUpdateSlot(sl.id, { room: e.target.value })}
+                            placeholder="Ej. 2.4A"
+                            className="tw-input w-full px-2 py-1.5 text-xs font-medium bg-white"
+                          />
+                        </div>
+
+                        {slots.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveSlot(sl.id)}
+                            title="Quitar este horario"
+                            aria-label="Quitar horario"
+                            className="p-1.5 rounded-[4px] border border-[#E0B4B4] bg-[#FDF2F2] text-[#9F3A38] hover:bg-[#FBE4E4] cursor-pointer shrink-0"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           <div>
             <label className="block text-xs font-bold text-[#444444] mb-1">
-              Datos (ubicación / notas)
+              Datos extra (opcional)
             </label>
             <textarea
               rows={2}
               value={details}
               onChange={(e) => setDetails(e.target.value)}
-              placeholder="Ej. Bloque 14 - Salón 203, profesor, enlaces..."
+              placeholder="Profesor, notas, enlaces... (si no se pone nada queda vacío)"
               className="tw-input w-full px-3 py-2 text-xs"
             />
           </div>
@@ -632,7 +869,7 @@ export function ScheduleBlockModal({
         </form>
 
         <div className="tw-modal-footer px-5 py-3 flex items-center justify-between gap-2 shrink-0">
-          {isEditing && onDelete ? (
+          {isEditingSubject && onDelete ? (
             <button
               type="button"
               disabled={saving}
@@ -640,7 +877,7 @@ export function ScheduleBlockModal({
               className="tw-btn-danger inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold disabled:opacity-50 cursor-pointer"
             >
               <Trash2 size={13} />
-              <span>Eliminar</span>
+              <span>Eliminar asignatura</span>
             </button>
           ) : (
             <span />
@@ -1266,7 +1503,7 @@ export function AgendaItemDetailModal({
           </button>
         </div>
 
-        <div className="p-5 space-y-3 bg-white text-xs text-[#333333]">
+        <div className="p-5 space-y-3 bg-white text-xs text-[#333333] overflow-y-auto max-h-[70vh]">
           {isBlock ? (
             <>
               <div className="flex items-center gap-2 text-[#445566]">
@@ -1276,6 +1513,22 @@ export function AgendaItemDetailModal({
                   {formatMinutesTo12h(entry.startMin)} – {formatMinutesTo12h(entry.endMin)}
                 </span>
               </div>
+              {entry.room && (
+                <div className="flex items-center gap-2 text-[#445566]">
+                  <MapPin size={14} className="text-[#0084B4] shrink-0" />
+                  <span>
+                    Salón: <strong>{entry.room}</strong>
+                  </span>
+                </div>
+              )}
+              {entry.group && (
+                <div className="flex items-center gap-2 text-[#445566]">
+                  <Users size={14} className="text-[#0084B4] shrink-0" />
+                  <span>
+                    Grupo: <strong>{entry.group}</strong>
+                  </span>
+                </div>
+              )}
               {schedule && (
                 <div className="p-3 rounded-[4px] border border-[#D5E2E9] bg-[#F4FAFD] space-y-1">
                   <div className="flex items-center gap-1.5 font-bold text-[#00668C]">
@@ -1285,6 +1538,34 @@ export function AgendaItemDetailModal({
                   <p className="text-[11px] text-[#556677]">
                     {formatScheduleRangeLabel(schedule)}
                   </p>
+                </div>
+              )}
+              {entry.subject?.slots?.length > 1 && (
+                <div className="p-3 rounded-[4px] border border-[#D5E2E9] bg-[#FAFCFD] space-y-1.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#667788]">
+                    Todos los horarios de esta asignatura ({entry.subject.slots.length})
+                  </p>
+                  <div className="space-y-1">
+                    {entry.subject.slots.map((sl) => {
+                      const isCurrentSlot = sl.id === entry.slotId;
+                      return (
+                        <div
+                          key={sl.id}
+                          className={`flex items-center justify-between gap-2 px-2 py-1 rounded-[3px] text-[11px] ${
+                            isCurrentSlot
+                              ? 'bg-[#E6F4FA] border border-[#9ACCE3] font-bold text-[#05638F]'
+                              : 'text-[#445566]'
+                          }`}
+                        >
+                          <span>
+                            {WEEKDAY_LABELS_LONG[Number(sl.dayOfWeek)] || 'Día'} ·{' '}
+                            {formatMinutesTo12h(sl.startMin)} – {formatMinutesTo12h(sl.endMin)}
+                          </span>
+                          {sl.room && <span className="font-semibold">{formatRoomTag(sl.room)}</span>}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </>
@@ -1303,10 +1584,10 @@ export function AgendaItemDetailModal({
 
           <div className="pt-2 border-t border-[#E6EFF3]">
             <p className="text-[11px] font-bold text-[#667788] uppercase tracking-wider mb-1">
-              Datos / Descripción
+              {isBlock ? 'Datos extra' : 'Datos / Descripción'}
             </p>
             <p className="text-xs leading-relaxed text-[#333333] whitespace-pre-wrap">
-              {entry.details || 'Sin notas adicionales.'}
+              {entry.details || (isBlock ? 'Sin datos extra.' : 'Sin notas adicionales.')}
             </p>
           </div>
         </div>

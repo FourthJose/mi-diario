@@ -1,0 +1,11 @@
+{
+  "appId": "com.josedavid.midiario",
+  "appName": "Mi diario",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#C0DEED"
+  }
+}

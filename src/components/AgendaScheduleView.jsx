@@ -12,20 +12,26 @@ import {
   Clock,
   Download,
   ChevronUp,
-  ChevronDown
+  ChevronDown,
+  CalendarClock
 } from 'lucide-react';
 import { isLightColor } from '../utils/constants';
 import {
   computeAutoFitTimeRange,
   computeOverlapLayout,
+  expandScheduleBlocks,
+  formatBlockSubtitle,
   formatEventRecurrenceSummary,
   formatEventTimeLabel,
+  formatFullDateSpanish,
   formatMinutesTo12h,
   formatScheduleRangeLabel,
   getActiveSchedulesForDate,
   getOrderedWeekdays,
   getTodayIso,
-  resolveScheduleRange
+  getUpcomingSchedulesCluster,
+  resolveScheduleRange,
+  sortSchedulesByEndDate
 } from '../utils/agenda';
 import { exportScheduleToPng } from '../utils/scheduleExport';
 
@@ -48,43 +54,87 @@ export default function AgendaScheduleView({
   const todayIso = getTodayIso();
   const orderedDays = useMemo(() => getOrderedWeekdays(weekStartDay), [weekStartDay]);
 
+  const sortedSchedules = useMemo(
+    () => sortSchedulesByEndDate(schedules, weekStartDay),
+    [schedules, weekStartDay]
+  );
+
   const activeTodaySchedules = useMemo(
-    () => getActiveSchedulesForDate(schedules, todayIso, weekStartDay),
-    [schedules, todayIso, weekStartDay]
+    () => getActiveSchedulesForDate(sortedSchedules, todayIso, weekStartDay),
+    [sortedSchedules, todayIso, weekStartDay]
+  );
+
+  const hasActiveToday = activeTodaySchedules.length > 0;
+
+  const upcomingCluster = useMemo(
+    () =>
+      getUpcomingSchedulesCluster(sortedSchedules, todayIso, weekStartDay, {
+        anchorFromToday: hasActiveToday
+      }),
+    [sortedSchedules, todayIso, weekStartDay, hasActiveToday]
+  );
+
+  const viewSchedules = useMemo(
+    () =>
+      sortSchedulesByEndDate(
+        [...activeTodaySchedules, ...upcomingCluster.map((entry) => entry.schedule)],
+        weekStartDay
+      ),
+    [activeTodaySchedules, upcomingCluster, weekStartDay]
   );
 
   const [selectedScheduleId, setSelectedScheduleId] = useState(() => {
-    return activeTodaySchedules[0]?.id || schedules[0]?.id || null;
+    return (
+      activeTodaySchedules[0]?.id ||
+      viewSchedules[0]?.id ||
+      sortedSchedules[0]?.id ||
+      null
+    );
   });
 
   // Asegurar que selectedScheduleId sea válido cuando cambien las pestañas o al cambiar a Modo Vista
   useEffect(() => {
     if (!editMode) {
-      if (activeTodaySchedules.length > 0) {
-        if (!activeTodaySchedules.some((s) => s.id === selectedScheduleId)) {
-          setSelectedScheduleId(activeTodaySchedules[0].id);
+      if (viewSchedules.length > 0) {
+        if (!viewSchedules.some((s) => s.id === selectedScheduleId)) {
+          setSelectedScheduleId(activeTodaySchedules[0]?.id || viewSchedules[0].id);
         }
       }
       return;
     }
 
-    if (schedules.length > 0 && !schedules.some((s) => s.id === selectedScheduleId)) {
-      setSelectedScheduleId(activeTodaySchedules[0]?.id || schedules[0].id);
-    } else if (schedules.length === 0) {
+    if (sortedSchedules.length > 0 && !sortedSchedules.some((s) => s.id === selectedScheduleId)) {
+      setSelectedScheduleId(activeTodaySchedules[0]?.id || sortedSchedules[0].id);
+    } else if (sortedSchedules.length === 0) {
       setSelectedScheduleId(null);
     }
-  }, [editMode, schedules, activeTodaySchedules, selectedScheduleId]);
+  }, [editMode, sortedSchedules, activeTodaySchedules, viewSchedules, selectedScheduleId]);
 
   const displayedSchedule = useMemo(() => {
     if (!editMode) {
-      return activeTodaySchedules.find((s) => s.id === selectedScheduleId) || activeTodaySchedules[0] || null;
+      return (
+        viewSchedules.find((s) => s.id === selectedScheduleId) ||
+        activeTodaySchedules[0] ||
+        viewSchedules[0] ||
+        null
+      );
     }
-    return schedules.find((s) => s.id === selectedScheduleId) || schedules[0] || null;
-  }, [editMode, activeTodaySchedules, schedules, selectedScheduleId]);
+    return sortedSchedules.find((s) => s.id === selectedScheduleId) || sortedSchedules[0] || null;
+  }, [editMode, viewSchedules, activeTodaySchedules, sortedSchedules, selectedScheduleId]);
+
+  const displayedUpcomingMeta = useMemo(() => {
+    if (editMode || !displayedSchedule) return null;
+    return upcomingCluster.find((u) => u.schedule.id === displayedSchedule.id) || null;
+  }, [editMode, upcomingCluster, displayedSchedule]);
+
+  const displayedBlocks = useMemo(
+    () => expandScheduleBlocks(displayedSchedule),
+    [displayedSchedule]
+  );
 
   const autoRange = useMemo(
-    () => computeAutoFitTimeRange(displayedSchedule?.blocks || []),
-    [displayedSchedule]
+    () => computeAutoFitTimeRange(displayedBlocks),
+    [displayedBlocks]
   );
 
   const [manualRange, setManualRange] = useState(null);
@@ -207,13 +257,12 @@ export default function AgendaScheduleView({
 
   const blocksByDay = useMemo(() => {
     const byDay = Array.from({ length: 7 }, () => []);
-    if (!displayedSchedule?.blocks) return byDay;
-    for (const blk of displayedSchedule.blocks) {
+    for (const blk of displayedBlocks) {
       const dow = Math.max(0, Math.min(6, Number(blk.dayOfWeek) || 0));
       byDay[dow].push(blk);
     }
     return byDay.map((dayBlocks) => computeOverlapLayout(dayBlocks));
-  }, [displayedSchedule]);
+  }, [displayedBlocks]);
 
   return (
     <div className="space-y-4">
@@ -225,6 +274,10 @@ export default function AgendaScheduleView({
             <p className="text-xs text-[#667788]">
               {editMode
                 ? 'Modo edición · Gestiona pestañas de periodo y bloques semanales'
+                : displayedUpcomingMeta
+                ? hasActiveToday
+                  ? 'Vista previa de horario próximo a comenzar'
+                  : 'Sin horario en curso · Vista previa del próximo horario a comenzar'
                 : 'Vista semanal fija vigente para la fecha actual'}
             </p>
           </div>
@@ -234,12 +287,9 @@ export default function AgendaScheduleView({
               <button
                 type="button"
                 onClick={handleExportPng}
-                disabled={
-                  exportingPng ||
-                  !(displayedSchedule.blocks && displayedSchedule.blocks.length > 0)
-                }
+                disabled={exportingPng || displayedBlocks.length === 0}
                 title={
-                  displayedSchedule.blocks && displayedSchedule.blocks.length > 0
+                  displayedBlocks.length > 0
                     ? 'Descargar horario como imagen PNG (solo días con bloques)'
                     : 'Agrega al menos un bloque para exportar'
                 }
@@ -263,34 +313,71 @@ export default function AgendaScheduleView({
         {/* Barra de pestañas / estado vigente */}
         {!editMode ? (
           displayedSchedule ? (
-            <div className="tw-subbar px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-[#222222]">
-                  {displayedSchedule.name}
-                </p>
-                <p className="text-xs text-[#556677] mt-0.5">
-                  {formatScheduleRangeLabel(displayedSchedule)}
-                </p>
-              </div>
-              {activeTodaySchedules.length > 1 && (
-                <div className="flex items-center gap-1.5">
-                  {activeTodaySchedules.map((sch) => (
-                    <button
-                      key={sch.id}
-                      type="button"
-                      onClick={() => setSelectedScheduleId(sch.id)}
-                      className={`px-2 py-1 rounded-[3px] text-[11px] font-bold border cursor-pointer ${
-                        sch.id === displayedSchedule.id
-                          ? 'bg-[#0084B4] text-white border-[#0573B0]'
-                          : 'tw-btn-secondary'
-                      }`}
-                    >
-                      {sch.name}
-                    </button>
-                  ))}
+            <>
+              {displayedUpcomingMeta && (
+                <div className="px-4 sm:px-5 py-2.5 bg-[#FFF8DF] border-b border-[#E5CE82] flex flex-wrap items-center justify-between gap-2 text-xs text-[#7A5908]">
+                  <div className="flex items-start sm:items-center gap-2 min-w-0">
+                    <CalendarClock size={15} className="shrink-0 text-[#B07D12] mt-0.5 sm:mt-0" />
+                    <span>
+                      <strong>
+                        {hasActiveToday
+                          ? 'Este horario aún no está en curso.'
+                          : 'Actualmente no hay ningún horario en curso.'}
+                      </strong>{' '}
+                      {hasActiveToday
+                        ? 'Próximo a iniciar '
+                        : 'Este horario iniciará '}
+                      {displayedUpcomingMeta.daysUntilStart === 1
+                        ? 'mañana'
+                        : `en ${displayedUpcomingMeta.daysUntilStart} días`}{' '}
+                      ({formatFullDateSpanish(displayedUpcomingMeta.startDate)}).
+                    </span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-[3px] border border-[#DFC066] bg-[#FFF1BF] text-[10px] font-bold text-[#7A5908] uppercase tracking-wider shrink-0">
+                    Próximo a comenzar
+                  </span>
                 </div>
               )}
-            </div>
+
+              <div className="tw-subbar px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-[#222222]">
+                    {displayedSchedule.name}
+                  </p>
+                  <p className="text-xs text-[#556677] mt-0.5">
+                    {formatScheduleRangeLabel(displayedSchedule)}
+                  </p>
+                </div>
+                {viewSchedules.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {viewSchedules.map((sch) => {
+                      const isUpcomingItem = upcomingCluster.some(
+                        (u) => u.schedule.id === sch.id
+                      );
+                      return (
+                        <button
+                          key={sch.id}
+                          type="button"
+                          onClick={() => setSelectedScheduleId(sch.id)}
+                          title={`${formatScheduleRangeLabel(sch)}${isUpcomingItem ? ' (Próximo a comenzar)' : ' (En curso)'}`}
+                          className={`px-2 py-1 rounded-[3px] text-[11px] font-bold border cursor-pointer ${
+                            sch.id === displayedSchedule.id
+                              ? 'bg-[#0084B4] text-white border-[#0573B0]'
+                              : 'tw-btn-secondary'
+                          }`}
+                        >
+                          {hasActiveToday && upcomingCluster.length > 0 && !isUpcomingItem
+                            ? '● '
+                            : ''}
+                          {sch.name}
+                          {hasActiveToday && isUpcomingItem ? ' (próx.)' : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </>
           ) : (
             <div className="px-4 sm:px-5 py-4 bg-[#FAFCFD] border-t border-[#DDE9F0] flex items-center gap-2.5 text-xs sm:text-sm font-bold text-[#556677]">
               <CalendarX2 size={16} className="text-[#8899A6] shrink-0" />
@@ -300,7 +387,7 @@ export default function AgendaScheduleView({
         ) : (
           <div className="tw-subbar px-4 sm:px-5 py-3 space-y-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              {schedules.map((sch) => {
+              {sortedSchedules.map((sch) => {
                 const active = displayedSchedule?.id === sch.id;
                 const r = resolveScheduleRange(sch, weekStartDay);
                 const isCurrent = Boolean(r.startDate && r.endDate && todayIso >= r.startDate && todayIso <= r.endDate);
@@ -376,7 +463,7 @@ export default function AgendaScheduleView({
                     className="tw-btn-primary inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
                   >
                     <Plus size={12} />
-                    <span>Nuevo bloque</span>
+                    <span>Nueva asignatura</span>
                   </button>
                   <button
                     type="button"
@@ -557,6 +644,7 @@ export default function AgendaScheduleView({
                             const leftPct = blk.colIndex * widthPct;
                             const bg = blk.color || '#0084B4';
                             const light = isLightColor(bg);
+                            const subtitle = formatBlockSubtitle(blk);
 
                             return (
                               <button
@@ -579,18 +667,18 @@ export default function AgendaScheduleView({
                                   backgroundColor: bg,
                                   color: light ? '#1F2428' : '#FFFFFF'
                                 }}
-                                title={`${blk.title} (${formatMinutesTo12h(blk.startMin)} – ${formatMinutesTo12h(blk.endMin)})`}
+                                title={`${blk.title}${subtitle ? ` · ${subtitle}` : ''} (${formatMinutesTo12h(blk.startMin)} – ${formatMinutesTo12h(blk.endMin)})`}
                                 className="absolute z-10 rounded-[4px] border border-black/20 px-1.5 py-0.5 text-left overflow-hidden flex flex-col justify-start shadow-[0_1px_2px_rgba(0,0,0,0.12),inset_0_1px_0_rgba(255,255,255,0.28)] hover:brightness-95 transition-all cursor-pointer"
                               >
                                 <span className="text-[11px] font-bold leading-tight truncate">
                                   {blk.title}
                                 </span>
-                                {approxHeightPx >= 32 && blk.details && (
-                                  <span className="text-[10px] opacity-85 leading-tight truncate mt-0.5">
-                                    {blk.details}
+                                {approxHeightPx >= 30 && subtitle && (
+                                  <span className="text-[10px] opacity-90 leading-tight truncate mt-0.5">
+                                    {subtitle}
                                   </span>
                                 )}
-                                {approxHeightPx >= 46 && (
+                                {approxHeightPx >= 48 && (
                                   <span className="text-[9px] opacity-80 mt-auto leading-none">
                                     {formatMinutesTo12h(blk.startMin)} – {formatMinutesTo12h(blk.endMin)}
                                   </span>

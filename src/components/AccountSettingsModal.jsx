@@ -21,7 +21,10 @@ import {
   Pencil,
   UserPlus,
   UserMinus,
-  CalendarClock
+  CalendarClock,
+  Smartphone,
+  Download,
+  ExternalLink
 } from 'lucide-react';
 import ImageCropperModal from './ImageCropperModal';
 import {
@@ -46,6 +49,13 @@ import {
   updateUserEditFlags
 } from '../utils/authService';
 import { WEEKDAY_LABELS_LONG } from '../utils/agenda';
+import {
+  APP_VERSION,
+  compareSemver,
+  fetchAndroidReleaseMeta,
+  isNativeAndroidApp,
+  saveAndroidReleaseMeta
+} from '../utils/androidApp';
 
 function AvatarThumb({ profile, size = 'md' }) {
   const dim = size === 'lg' ? 'w-20 h-20 text-2xl' : 'w-9 h-9 text-xs';
@@ -132,6 +142,36 @@ export default function AccountSettingsModal({
   const [dragAdminUid, setDragAdminUid] = useState(null);
   const [busyActionUid, setBusyActionUid] = useState(null);
   const [savingOrder, setSavingOrder] = useState(false);
+
+  const isNativeAndroid = useMemo(() => isNativeAndroidApp(), []);
+  const [androidRelease, setAndroidRelease] = useState(() => ({
+    version: APP_VERSION,
+    apkUrl: '',
+    releaseNotes: '',
+    updatedAt: '',
+    source: 'default'
+  }));
+  const [editingApkConfig, setEditingApkConfig] = useState(false);
+  const [apkVersionDraft, setApkVersionDraft] = useState(APP_VERSION);
+  const [apkUrlDraft, setApkUrlDraft] = useState('');
+  const [apkNotesDraft, setApkNotesDraft] = useState('');
+  const [savingApkConfig, setSavingApkConfig] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setEditingApkConfig(false);
+    fetchAndroidReleaseMeta().then((meta) => {
+      if (cancelled) return;
+      setAndroidRelease(meta);
+      setApkVersionDraft(meta.version || APP_VERSION);
+      setApkUrlDraft(meta.apkUrl || '');
+      setApkNotesDraft(meta.releaseNotes || '');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   const isPrivileged = profile?.role === 'owner' || profile?.role === 'admin';
   const isOwner = profile?.role === 'owner';
@@ -762,6 +802,149 @@ export default function AccountSettingsModal({
                       ))}
                     </select>
                   </div>
+                </div>
+
+                {/* App Android (Capacitor · APK) */}
+                <div className="rounded-[5px] border border-[#D5E2E9] bg-white p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Smartphone size={14} className="text-[#0084B4] shrink-0" />
+                        <h3 className="text-xs font-bold text-[#222222]">
+                          App Android (Capacitor · APK)
+                        </h3>
+                        <span className="px-1.5 py-0.5 rounded-[3px] border border-[#CBD7DF] bg-[#F4F7F9] text-[10px] font-bold text-[#556677] tabular-nums">
+                          v{APP_VERSION}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded-[3px] border text-[10px] font-bold ${
+                            isNativeAndroid
+                              ? 'bg-[#EBF7E8] border-[#A7D39C] text-[#2F6B21]'
+                              : 'bg-[#E8F4FA] border-[#9EC8DE] text-[#056DA1]'
+                          }`}
+                        >
+                          {isNativeAndroid ? 'En app Android' : 'Navegador web'}
+                        </span>
+                        {compareSemver(androidRelease.version, APP_VERSION) > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-[3px] border border-[#E0B84C] bg-[#FFF4CC] text-[10px] font-bold text-[#7A5200]">
+                            Nueva versión v{androidRelease.version} disponible
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-[#667788] mt-1">
+                        Descarga e instala el APK nativo (compatible con futuros Widgets en Android). Cuando haya mejoras nuevas, descarga la última versión directamente desde aquí.
+                      </p>
+                      {androidRelease.releaseNotes && (
+                        <p className="text-[11px] text-[#334455] mt-1 bg-[#F7FAFC] border border-[#DCE7EE] rounded-[4px] px-2.5 py-1.5">
+                          <strong>Novedades v{androidRelease.version}:</strong>{' '}
+                          {androidRelease.releaseNotes}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {isOwner && (
+                        <button
+                          type="button"
+                          onClick={() => setEditingApkConfig((v) => !v)}
+                          className="tw-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold cursor-pointer"
+                        >
+                          <Pencil size={11} />
+                          <span>{editingApkConfig ? 'Ocultar config' : 'Configurar enlace APK'}</span>
+                        </button>
+                      )}
+                      {androidRelease.apkUrl && (
+                        <a
+                          href={androidRelease.apkUrl}
+                          download="Mi-Diario.apk"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="tw-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold cursor-pointer"
+                        >
+                          <Download size={13} />
+                          <span>
+                            {compareSemver(androidRelease.version, APP_VERSION) > 0
+                              ? `Actualizar APK (v${androidRelease.version})`
+                              : 'Descargar APK'}
+                          </span>
+                          <ExternalLink size={11} className="opacity-80" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+
+                  {isOwner && editingApkConfig && (
+                    <div className="pt-3 border-t border-[#E7EFF4] space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div>
+                          <label className="block text-[11px] font-bold text-[#445566] mb-1">
+                            Versión publicada
+                          </label>
+                          <input
+                            type="text"
+                            value={apkVersionDraft}
+                            onChange={(e) => setApkVersionDraft(e.target.value)}
+                            placeholder="Ej. 2.2.4"
+                            className="tw-input w-full px-2.5 py-1.5 text-xs font-bold"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="block text-[11px] font-bold text-[#445566] mb-1">
+                            Enlace directo de descarga (.apk)
+                          </label>
+                          <input
+                            type="text"
+                            value={apkUrlDraft}
+                            onChange={(e) => setApkUrlDraft(e.target.value)}
+                            placeholder="https://github.com/.../Mi-Diario.apk"
+                            className="tw-input w-full px-2.5 py-1.5 text-xs font-medium"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-[#445566] mb-1">
+                          Notas de la versión (opcional)
+                        </label>
+                        <input
+                          type="text"
+                          value={apkNotesDraft}
+                          onChange={(e) => setApkNotesDraft(e.target.value)}
+                          placeholder="Ej. Widget de agenda diaria e icono actualizado"
+                          className="tw-input w-full px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          disabled={savingApkConfig}
+                          onClick={async () => {
+                            setSavingApkConfig(true);
+                            setError('');
+                            try {
+                              const saved = await saveAndroidReleaseMeta({
+                                version: apkVersionDraft,
+                                apkUrl: apkUrlDraft,
+                                releaseNotes: apkNotesDraft
+                              });
+                              setAndroidRelease(saved);
+                              setEditingApkConfig(false);
+                              onShowToast?.('Configuración de descarga APK guardada', 'success');
+                            } catch (err) {
+                              setError(err.message || 'No se pudo guardar el enlace del APK.');
+                            } finally {
+                              setSavingApkConfig(false);
+                            }
+                          }}
+                          className="tw-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          <Save size={12} />
+                          <span>{savingApkConfig ? 'Guardando...' : 'Guardar enlace APK'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Permisos y dispositivos conectados */}

@@ -32,6 +32,7 @@ import {
   syncUserProfileAndSession
 } from './utils/authService';
 import { loadData, resetStorageCache, saveData } from './utils/storage';
+import { clearScheduleWidget, syncScheduleWidget } from './utils/widgetBridge';
 import { DEFAULT_OCCURRENCE_CATEGORIES, DEFAULT_GOAL_CATEGORIES } from './utils/constants';
 import { compareYearMonth, formatMonthLong, getGoalStatus, normalizeYearMonth } from './utils/dates';
 
@@ -106,6 +107,31 @@ export default function App() {
     const timer = setTimeout(() => setToast(null), 3500);
     return () => clearTimeout(timer);
   }, [toast]);
+
+  const agendaWeekStart = Number.isInteger(authState.profile?.agendaWeekStart)
+    ? authState.profile.agendaWeekStart
+    : getCachedAgendaWeekStart();
+
+  useEffect(() => {
+    if (authState.status === 'ready' && authState.profile) {
+      if (!loading) {
+        syncScheduleWidget({
+          profile: authState.profile,
+          schedules: data.schedules,
+          weekStartDay: agendaWeekStart
+        });
+      }
+      return;
+    }
+
+    if (
+      authState.status === 'unauthenticated' ||
+      authState.status === 'pending' ||
+      authState.status === 'device_limit'
+    ) {
+      clearScheduleWidget(authState.status);
+    }
+  }, [authState.status, authState.profile, loading, data.schedules, agendaWeekStart]);
 
   const fetchInitialData = useCallback(async () => {
     setLoading(true);
@@ -849,11 +875,7 @@ export default function App() {
                   defaultView={
                     authState.profile?.agendaDefaultView || getCachedAgendaDefaultView()
                   }
-                  weekStartDay={
-                    Number.isInteger(authState.profile?.agendaWeekStart)
-                      ? authState.profile.agendaWeekStart
-                      : getCachedAgendaWeekStart()
-                  }
+                  weekStartDay={agendaWeekStart}
                   onSaveSchedules={handleSaveSchedules}
                   onSaveAgendaEvents={handleSaveAgendaEvents}
                   onShowToast={showToast}

@@ -13,6 +13,8 @@ import { isLightColor } from '../utils/constants';
 import {
   computeAutoFitTimeRange,
   computeOverlapLayout,
+  expandScheduleBlocks,
+  formatBlockSubtitle,
   formatEventTimeLabel,
   formatFullDateSpanish,
   formatMinutesTo12h,
@@ -49,7 +51,7 @@ export default function AgendaDayDetailView({
     const activeSchedules = getActiveSchedulesForDate(schedules, selectedDate, weekStartDay);
     const blocks = [];
     for (const sch of activeSchedules) {
-      for (const blk of sch.blocks || []) {
+      for (const blk of expandScheduleBlocks(sch)) {
         if (Number(blk.dayOfWeek) === dow) {
           blocks.push({
             id: `schblk-${sch.id}-${blk.id}`,
@@ -445,6 +447,7 @@ export default function AgendaDayDetailView({
                   const blk = entry.raw;
                   const bg = blk.color || '#0084B4';
                   const light = isLightColor(bg);
+                  const subtitle = formatBlockSubtitle(blk);
                   return (
                     <button
                       key={entry.id}
@@ -466,12 +469,17 @@ export default function AgendaDayDetailView({
                       <span className="text-xs font-bold leading-tight truncate max-w-full">
                         {blk.title}
                       </span>
-                      {approxHeightPx >= 36 && blk.details && (
+                      {approxHeightPx >= 34 && subtitle && (
                         <span className="text-[11px] opacity-90 leading-tight truncate max-w-full mt-0.5">
+                          {subtitle}
+                        </span>
+                      )}
+                      {approxHeightPx >= 52 && blk.details && (
+                        <span className="text-[10px] opacity-85 leading-tight truncate max-w-full mt-0.5">
                           {blk.details}
                         </span>
                       )}
-                      {approxHeightPx >= 54 && (
+                      {approxHeightPx >= 68 && (
                         <span className="text-[10px] opacity-85 leading-none mt-1 truncate max-w-full">
                           {entry.schedule.name}
                         </span>

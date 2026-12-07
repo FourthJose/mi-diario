@@ -1,15 +1,19 @@
 {
   "name": "mi-diario",
-  "version": "2.2.3",
+  "version": "2.6.2",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
     "start": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "cap:sync": "npm run build && npx cap sync android",
+    "cap:open": "npx cap open android",
+    "android:apk": "npm run build && npx cap sync android && node scripts/build-android-apk.mjs"
   },
   "dependencies": {
+    "@capacitor/core": "^9.1.0",
     "@tiptap/extension-placeholder": "^3.0.0",
     "@tiptap/extension-text-align": "^3.0.0",
     "@tiptap/pm": "^3.0.0",
@@ -23,6 +27,8 @@
     "recharts": "^3.8.1"
   },
   "devDependencies": {
+    "@capacitor/android": "^9.1.0",
+    "@capacitor/cli": "^9.1.0",
     "@tailwindcss/vite": "^4.1.0",
     "@vitejs/plugin-react": "^4.5.0",
     "sharp": "^0.35.6",

@@ -282,6 +282,86 @@ export function getActiveSchedulesForDate(schedules = [], isoDate = getTodayIso(
   return schedules.filter((sch) => isScheduleActiveOnDate(sch, isoDate, weekStartDay));
 }
 
+/**
+ * Ordena los horarios de periodo de finalización más antiguo (menor `endDate`) a más reciente.
+ */
+export function sortSchedulesByEndDate(schedules = [], weekStartDay = 0) {
+  if (!Array.isArray(schedules) || schedules.length <= 1) {
+    return Array.isArray(schedules) ? [...schedules] : [];
+  }
+  return schedules
+    .map((sch, idx) => {
+      const { startDate, endDate } = resolveScheduleRange(sch, weekStartDay);
+      return {
+        sch,
+        idx,
+        endKey: endDate || '9999-12-31',
+        startKey: startDate || '9999-12-31'
+      };
+    })
+    .sort(
+      (a, b) =>
+        a.endKey.localeCompare(b.endKey) ||
+        a.startKey.localeCompare(b.startKey) ||
+        String(a.sch.name || '').localeCompare(String(b.sch.name || ''), 'es') ||
+        a.idx - b.idx
+    )
+    .map((entry) => entry.sch);
+}
+
+export function daysBetweenIso(isoA, isoB) {
+  const a = parseIsoDate(isoA);
+  const b = parseIsoDate(isoB);
+  if (!a || !b) return 0;
+  return Math.round(
+    (Date.UTC(b.year, b.month - 1, b.day) - Date.UTC(a.year, a.month - 1, a.day)) / 86400000
+  );
+}
+
+function addOneMonthIso(iso) {
+  const p = parseIsoDate(iso);
+  if (!p) return iso || '';
+  const targetYear = p.month === 12 ? p.year + 1 : p.year;
+  const targetMonth = p.month === 12 ? 1 : p.month + 1;
+  const maxDay = getDaysInMonth(targetYear, targetMonth);
+  return toIsoDate(targetYear, targetMonth, Math.min(p.day, maxDay));
+}
+
+/**
+ * Devuelve los horarios futuros cercanos a `isoDate`:
+ * - Si `options.anchorFromToday` es verdadero, incluye los que inician a un mes o menos desde `isoDate`.
+ * - Si es falso, toma el horario futuro más cercano e incluye los que inician a un mes o menos desde él.
+ */
+export function getUpcomingSchedulesCluster(
+  schedules = [],
+  isoDate = getTodayIso(),
+  weekStartDay = 0,
+  options = {}
+) {
+  if (!Array.isArray(schedules) || !parseIsoDate(isoDate)) return [];
+
+  const upcoming = schedules
+    .map((sch) => {
+      const { startDate, endDate } = resolveScheduleRange(sch, weekStartDay);
+      if (!startDate || !endDate || startDate > endDate || startDate <= isoDate) {
+        return null;
+      }
+      return {
+        schedule: sch,
+        startDate,
+        endDate,
+        daysUntilStart: daysBetweenIso(isoDate, startDate)
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.endDate.localeCompare(b.endDate));
+
+  if (upcoming.length === 0) return [];
+  const anchorIso = options?.anchorFromToday ? isoDate : upcoming[0].startDate;
+  const limitIso = addOneMonthIso(anchorIso);
+  return upcoming.filter((entry) => entry.startDate <= limitIso);
+}
+
 /** Evalúa si un evento con cualquiera de los 4 modos de recurrencia ocurre en `isoDate`. */
 export function doesEventOccurOnDate(event, isoDate) {
   const parsed = parseIsoDate(isoDate);
@@ -427,6 +507,75 @@ export function buildMonthCalendarWeeks(year, month, todayIso = getTodayIso(), w
   return weeks;
 }
 
+export function formatRoomTag(room) {
+  const clean = String(room || '').trim();
+  if (!clean) return '';
+  return /^sal[oó]n\b/i.test(clean) ? clean : `Salón ${clean}`;
+}
+
+export function formatGroupTag(group) {
+  const clean = String(group || '').trim();
+  if (!clean) return '';
+  return /^grupo\b/i.test(clean) ? clean : `Grupo ${clean}`;
+}
+
+export function formatBlockSubtitle(blk) {
+  return [formatRoomTag(blk?.room), formatGroupTag(blk?.group)].filter(Boolean).join(' · ');
+}
+
+/**
+ * Expande las asignaturas (`schedule.subjects`) y sus múltiples franjas horarias en bloques
+ * individuales listos para layout/renderizado, manteniendo respaldo para `schedule.blocks` legados.
+ */
+export function expandScheduleBlocks(schedule) {
+  if (!schedule) return [];
+  if (Array.isArray(schedule.subjects)) {
+    const expanded = [];
+    for (const sub of schedule.subjects) {
+      if (!sub || !Array.isArray(sub.slots)) continue;
+      for (let sIdx = 0; sIdx < sub.slots.length; sIdx++) {
+        const slot = sub.slots[sIdx];
+        if (!slot) continue;
+        const slotId = String(slot.id || `${sub.id}-slot-${sIdx}`);
+        expanded.push({
+          id: slotId,
+          slotId,
+          subjectId: String(sub.id),
+          dayOfWeek: Math.max(0, Math.min(6, Number(slot.dayOfWeek) || 0)),
+          startMin: Math.max(0, Math.min(1410, Number(slot.startMin) || 480)),
+          endMin: Math.max(30, Math.min(1440, Number(slot.endMin) || 540)),
+          title: String(sub.title || 'Bloque').trim() || 'Bloque',
+          group: typeof sub.group === 'string' ? sub.group.trim() : '',
+          room: typeof slot.room === 'string' ? slot.room.trim() : '',
+          details: typeof sub.details === 'string' ? sub.details.trim() : '',
+          color: sub.color || '#0084B4',
+          subject: sub
+        });
+      }
+    }
+    return expanded;
+  }
+
+  const legacy = Array.isArray(schedule.blocks) ? schedule.blocks : [];
+  return legacy.map((blk, idx) => {
+    const id = String(blk.id || `blk-${idx}`);
+    return {
+      id,
+      slotId: String(blk.slotId || id),
+      subjectId: String(blk.subjectId || id),
+      dayOfWeek: Math.max(0, Math.min(6, Number(blk.dayOfWeek) || 0)),
+      startMin: Math.max(0, Math.min(1410, Number(blk.startMin) || 480)),
+      endMin: Math.max(30, Math.min(1440, Number(blk.endMin) || 540)),
+      title: String(blk.title || 'Bloque').trim() || 'Bloque',
+      group: typeof blk.group === 'string' ? blk.group.trim() : '',
+      room: typeof blk.room === 'string' ? blk.room.trim() : '',
+      details: typeof blk.details === 'string' ? blk.details.trim() : '',
+      color: blk.color || '#0084B4',
+      subject: null
+    };
+  });
+}
+
 /**
  * Calcula capas horizontales continuas por fila semanal para pestañas de horario fijo vigentes
  * cuyos días contiguos tengan bloques definidos.
@@ -438,7 +587,7 @@ export function getWeekScheduleOverlays(weekDays, schedules = [], weekStartDay =
 
   const primaryByCol = weekDays.map((cell) => {
     const active = getActiveSchedulesForDate(schedules, cell.iso, weekStartDay).find((sch) =>
-      (sch.blocks || []).some((b) => Number(b.dayOfWeek) === cell.dayOfWeek)
+      expandScheduleBlocks(sch).some((b) => Number(b.dayOfWeek) === cell.dayOfWeek)
     );
     return active || null;
   });
@@ -465,6 +614,123 @@ export function getWeekScheduleOverlays(weekDays, schedules = [], weekStartDay =
   }
 
   return overlays;
+}
+
+/**
+ * Construye el mapa 2D completo de conectividad en 4 direcciones (arriba/abajo/izquierda/derecha)
+ * para las pestañas de horario vigentes en el calendario mensual, uniendo celdas adyacentes
+ * en cualquier forma continua sin líneas divisorias internas y ubicando una etiqueta por bloque continuo.
+ */
+export function buildCalendarScheduleLayout(weeks = [], schedules = [], weekStartDay = 0) {
+  const rowCount = Array.isArray(weeks) ? weeks.length : 0;
+  const rowHasLabel = Array(rowCount).fill(false);
+  const cellMeta = Array.from({ length: rowCount }, () => Array(7).fill(null));
+
+  if (!rowCount || !Array.isArray(schedules) || schedules.length === 0) {
+    return { cellMeta, rowHasLabel };
+  }
+
+  const expandedBySchId = new Map();
+  const getDaySet = (sch) => {
+    if (!expandedBySchId.has(sch.id)) {
+      const set = new Set(expandScheduleBlocks(sch).map((b) => Number(b.dayOfWeek)));
+      expandedBySchId.set(sch.id, set);
+    }
+    return expandedBySchId.get(sch.id);
+  };
+
+  const grid = weeks.map((weekDays) =>
+    (weekDays || []).map((cell) => {
+      const active = getActiveSchedulesForDate(schedules, cell.iso, weekStartDay).find((sch) =>
+        getDaySet(sch).has(cell.dayOfWeek)
+      );
+      return active || null;
+    })
+  );
+
+  for (let r = 0; r < rowCount; r++) {
+    for (let c = 0; c < 7; c++) {
+      const sch = grid[r][c];
+      if (!sch) continue;
+      cellMeta[r][c] = {
+        scheduleId: sch.id,
+        scheduleName: sch.name,
+        sameTop: r > 0 && grid[r - 1][c]?.id === sch.id,
+        sameBottom: r < rowCount - 1 && grid[r + 1][c]?.id === sch.id,
+        sameLeft: c > 0 && grid[r][c - 1]?.id === sch.id,
+        sameRight: c < 6 && grid[r][c + 1]?.id === sch.id,
+        label: null
+      };
+    }
+  }
+
+  const visited = Array.from({ length: rowCount }, () => Array(7).fill(false));
+  const dirs = [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1]
+  ];
+
+  for (let r = 0; r < rowCount; r++) {
+    for (let c = 0; c < 7; c++) {
+      const startSch = grid[r][c];
+      if (!startSch || visited[r][c]) continue;
+
+      const queue = [[r, c]];
+      visited[r][c] = true;
+      const compCells = [];
+
+      while (queue.length > 0) {
+        const [cr, cc] = queue.shift();
+        compCells.push([cr, cc]);
+        for (const [dr, dc] of dirs) {
+          const nr = cr + dr;
+          const nc = cc + dc;
+          if (nr < 0 || nr >= rowCount || nc < 0 || nc >= 7 || visited[nr][nc]) continue;
+          if (grid[nr][nc]?.id === startSch.id) {
+            visited[nr][nc] = true;
+            queue.push([nr, nc]);
+          }
+        }
+      }
+
+      // Agrupar las celdas de este componente conectado por fila para elegir el tramo más legible
+      const byRow = new Map();
+      for (const [cr, cc] of compCells) {
+        if (!byRow.has(cr)) byRow.set(cr, []);
+        byRow.get(cr).push(cc);
+      }
+
+      const runs = [];
+      const sortedRows = Array.from(byRow.keys()).sort((a, b) => a - b);
+      for (const rowIdx of sortedRows) {
+        const cols = byRow.get(rowIdx).sort((a, b) => a - b);
+        let idx = 0;
+        while (idx < cols.length) {
+          const startCol = cols[idx];
+          let endCol = startCol;
+          while (idx + 1 < cols.length && cols[idx + 1] === endCol + 1) {
+            idx += 1;
+            endCol = cols[idx];
+          }
+          runs.push({ row: rowIdx, startCol, span: endCol - startCol + 1 });
+          idx += 1;
+        }
+      }
+
+      const bestRun = runs.find((run) => run.span >= 2) || runs[0];
+      if (bestRun && cellMeta[bestRun.row]?.[bestRun.startCol]) {
+        cellMeta[bestRun.row][bestRun.startCol].label = {
+          text: startSch.name,
+          span: bestRun.span
+        };
+        rowHasLabel[bestRun.row] = true;
+      }
+    }
+  }
+
+  return { cellMeta, rowHasLabel };
 }
 
 /**

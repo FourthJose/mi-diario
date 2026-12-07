@@ -259,12 +259,82 @@ function normalizeFranchiseLogos(rawLogos, characters = [], backfillFromCharacte
   return result;
 }
 
+function normalizeSubjectsList(rawSubjects, legacyBlocks) {
+  if (Array.isArray(rawSubjects)) {
+    return rawSubjects
+      .filter((sub) => sub && typeof sub === 'object')
+      .map((sub, sIdx) => ({
+        id: String(sub.id || `sub-${sIdx}`),
+        title: String(sub.title || 'Asignatura').trim() || 'Asignatura',
+        group: typeof sub.group === 'string' ? sub.group.trim() : '',
+        color: sub.color || '#0084B4',
+        details: typeof sub.details === 'string' ? sub.details.trim() : '',
+        slots: (Array.isArray(sub.slots) ? sub.slots : []).map((slot, slotIdx) => {
+          const startMin = Math.max(0, Math.min(1410, Number(slot?.startMin) || 480));
+          const endMin = Math.max(
+            startMin + 30,
+            Math.min(1440, Number(slot?.endMin) || startMin + 60)
+          );
+          return {
+            id: String(slot?.id || `slt-${sIdx}-${slotIdx}`),
+            dayOfWeek: Math.max(0, Math.min(6, Number(slot?.dayOfWeek) || 0)),
+            startMin,
+            endMin,
+            room: typeof slot?.room === 'string' ? slot.room.trim() : ''
+          };
+        })
+      }))
+      .filter((sub) => sub.slots.length > 0);
+  }
+
+  if (Array.isArray(legacyBlocks) && legacyBlocks.length > 0) {
+    const grouped = new Map();
+    legacyBlocks.forEach((blk, idx) => {
+      if (!blk) return;
+      const title = String(blk.title || 'Bloque').trim() || 'Bloque';
+      const group = typeof blk.group === 'string' ? blk.group.trim() : '';
+      const color = blk.color || '#0084B4';
+      const details = typeof blk.details === 'string' ? blk.details.trim() : '';
+      const key = `${title.toLowerCase()}||${group.toLowerCase()}||${color.toLowerCase()}||${details}`;
+
+      const startMin = Math.max(0, Math.min(1410, Number(blk.startMin) || 480));
+      const endMin = Math.max(
+        startMin + 30,
+        Math.min(1440, Number(blk.endMin) || startMin + 60)
+      );
+      const slot = {
+        id: String(blk.id || `slt-mig-${idx}`),
+        dayOfWeek: Math.max(0, Math.min(6, Number(blk.dayOfWeek) || 0)),
+        startMin,
+        endMin,
+        room: typeof blk.room === 'string' ? blk.room.trim() : ''
+      };
+
+      if (!grouped.has(key)) {
+        grouped.set(key, {
+          id: String(blk.subjectId || `sub-mig-${grouped.size}-${idx}`),
+          title,
+          group,
+          color,
+          details,
+          slots: [slot]
+        });
+      } else {
+        grouped.get(key).slots.push(slot);
+      }
+    });
+    return Array.from(grouped.values());
+  }
+
+  return [];
+}
+
 function normalizeSchedules(rawSchedules) {
   if (!Array.isArray(rawSchedules)) return [];
   return rawSchedules
     .filter((sch) => sch && sch.id)
     .map((sch) => {
-      const { order: _order, ...rest } = sch;
+      const { order: _order, blocks: legacyBlocks, subjects: rawSubjects, ...rest } = sch;
       return {
         ...rest,
         id: String(sch.id),
@@ -275,17 +345,7 @@ function normalizeSchedules(rawSchedules) {
         endMode: sch.endMode === 'week' ? 'week' : 'date',
         endDate: typeof sch.endDate === 'string' ? sch.endDate : '',
         endWeek: sch.endWeek || null,
-        blocks: Array.isArray(sch.blocks)
-          ? sch.blocks.map((blk, idx) => ({
-              id: String(blk.id || `blk-${idx}`),
-              dayOfWeek: Math.max(0, Math.min(6, Number(blk.dayOfWeek) || 0)),
-              startMin: Math.max(0, Math.min(1410, Number(blk.startMin) || 480)),
-              endMin: Math.max(30, Math.min(1440, Number(blk.endMin) || 540)),
-              title: String(blk.title || 'Bloque').trim() || 'Bloque',
-              details: typeof blk.details === 'string' ? blk.details : '',
-              color: blk.color || '#0084B4'
-            }))
-          : [],
+        subjects: normalizeSubjectsList(rawSubjects, legacyBlocks),
         createdAt: sch.createdAt || '',
         updatedAt: sch.updatedAt || ''
       };

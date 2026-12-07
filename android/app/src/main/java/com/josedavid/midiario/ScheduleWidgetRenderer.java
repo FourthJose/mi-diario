@@ -1,0 +1,476 @@
+package com.josedavid.midiario;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.DashPathEffect;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.text.TextPaint;
+import android.text.TextUtils;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * Renderiza el horario fijo seleccionado sobre un Bitmap en estilo Twitter 2010
+ * respetando que el alto renderizado nunca supere el ancho actual del widget.
+ */
+public final class ScheduleWidgetRenderer {
+
+    private static final String[] DAYS_SHORT = {"LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB", "DOM"};
+    private static final String[] DAYS_FULL = {"LUNES", "MARTES", "MIÉRCOLES", "JUEVES", "VIERNES", "SÁBADO", "DOMINGO"};
+    private static final int MAX_BITMAP_SIDE_PX = 960;
+
+    private ScheduleWidgetRenderer() {}
+
+    private static final class LaidOutBlock {
+        ScheduleWidgetStore.WidgetBlock block;
+        int startMin;
+        int endMin;
+        int colIndex;
+        int totalCols;
+    }
+
+    public static Bitmap render(
+            Context context,
+            ScheduleWidgetStore.WidgetSchedule schedule,
+            int weekStartDay,
+            int widthDp,
+            int heightDp
+    ) {
+        float density = context.getResources().getDisplayMetrics().density;
+        int safeWidthDp = Math.max(180, widthDp);
+        int rawHeightDp = Math.max(110, heightDp);
+        // Regla solicitada: alto máximo igual al ancho actual
+        int clampedHeightDp = Math.min(rawHeightDp, safeWidthDp);
+
+        float rawW = safeWidthDp * density;
+        float rawH = clampedHeightDp * density;
+        float maxSide = Math.max(rawW, rawH);
+        float scaleFactor = maxSide > MAX_BITMAP_SIDE_PX ? (MAX_BITMAP_SIDE_PX / maxSide) : 1.0f;
+
+        int bmpW = Math.max(240, Math.round(rawW * scaleFactor));
+        int bmpH = Math.max(150, Math.round(rawH * scaleFactor));
+        float pxPerDp = density * scaleFactor;
+
+        Bitmap bitmap = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+
+        float w = bmpW;
+        float h = bmpH;
+        float cornerR = 10f * pxPerDp;
+
+        // Marco exterior redondeado de tarjeta
+        RectF cardRect = new RectF(0.75f * pxPerDp, 0.75f * pxPerDp, w - 0.75f * pxPerDp, h - 0.75f * pxPerDp);
+        Path cardPath = new Path();
+        cardPath.addRoundRect(cardRect, cornerR, cornerR, Path.Direction.CW);
+
+        Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bgPaint.setColor(Color.WHITE);
+        canvas.drawPath(cardPath, bgPaint);
+
+        canvas.save();
+        canvas.clipPath(cardPath);
+
+        // Cabecera biselada Twitter 2010
+        float headerH = Math.max(28f * pxPerDp, Math.min(36f * pxPerDp, h * 0.22f));
+        Paint hdrPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        hdrPaint.setShader(new LinearGradient(
+                0f, 0f, 0f, headerH,
+                new int[]{0xFFFFFFFF, 0xFFF1F8FC, 0xFFE2F0F8, 0xFFD7EAF5},
+                new float[]{0f, 0.48f, 0.51f, 1f},
+                Shader.TileMode.CLAMP
+        ));
+        canvas.drawRect(0f, 0f, w, headerH, hdrPaint);
+
+        Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        linePaint.setColor(0xFFB6CFDD);
+        linePaint.setStrokeWidth(Math.max(1f, 1f * pxPerDp));
+        canvas.drawLine(0f, headerH, w, headerH, linePaint);
+
+        // Espacio reservado a la derecha para el botón nativo "Cambiar"
+        float rightReserved = 68f * pxPerDp;
+        float leftPad = 10f * pxPerDp;
+
+        TextPaint titlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        titlePaint.setColor(0xFF222222);
+        titlePaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        titlePaint.setTextSize(12.5f * pxPerDp);
+
+        float titleY = headerH * 0.5f - (titlePaint.ascent() + titlePaint.descent()) * 0.5f;
+        float availTitleW = Math.max(40f * pxPerDp, w - leftPad - rightReserved);
+
+        if ("upcoming".equals(schedule.status)) {
+            String tag = "Próximo";
+            TextPaint tagPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+            tagPaint.setColor(0xFF7A5908);
+            tagPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+            tagPaint.setTextSize(9f * pxPerDp);
+            float tagW = tagPaint.measureText(tag) + 10f * pxPerDp;
+            float tagH = 16f * pxPerDp;
+            if (availTitleW > tagW + 40f * pxPerDp) {
+                float tagX = w - rightReserved - tagW;
+                float tagY = (headerH - tagH) * 0.5f;
+                Paint tagBg = new Paint(Paint.ANTI_ALIAS_FLAG);
+                tagBg.setColor(0xFFFFF1BF);
+                RectF tagRect = new RectF(tagX, tagY, tagX + tagW, tagY + tagH);
+                canvas.drawRoundRect(tagRect, 3f * pxPerDp, 3f * pxPerDp, tagBg);
+                Paint tagBorder = new Paint(Paint.ANTI_ALIAS_FLAG);
+                tagBorder.setStyle(Paint.Style.STROKE);
+                tagBorder.setStrokeWidth(Math.max(1f, 0.8f * pxPerDp));
+                tagBorder.setColor(0xFFDFC066);
+                canvas.drawRoundRect(tagRect, 3f * pxPerDp, 3f * pxPerDp, tagBorder);
+                canvas.drawText(
+                        tag,
+                        tagX + 5f * pxPerDp,
+                        headerH * 0.5f - (tagPaint.ascent() + tagPaint.descent()) * 0.5f,
+                        tagPaint
+                );
+                availTitleW -= (tagW + 6f * pxPerDp);
+            }
+        }
+
+        CharSequence ellipsizedTitle = TextUtils.ellipsize(
+                schedule.name != null ? schedule.name : "Horario",
+                titlePaint,
+                availTitleW,
+                TextUtils.TruncateAt.END
+        );
+        canvas.drawText(ellipsizedTitle, 0, ellipsizedTitle.length(), leftPad, titleY, titlePaint);
+
+        // Agrupar bloques por día canónico (0=Lunes .. 6=Domingo)
+        List<List<ScheduleWidgetStore.WidgetBlock>> rawByDay = new ArrayList<>(7);
+        for (int i = 0; i < 7; i++) {
+            rawByDay.add(new ArrayList<>());
+        }
+        for (ScheduleWidgetStore.WidgetBlock blk : schedule.blocks) {
+            int d = Math.max(0, Math.min(6, blk.dayOfWeek));
+            rawByDay.get(d).add(blk);
+        }
+
+        int normStart = ((weekStartDay % 7) + 7) % 7;
+        List<Integer> activeDays = new ArrayList<>();
+        for (int i = 0; i < 7; i++) {
+            int dow = (normStart + i) % 7;
+            if (!rawByDay.get(dow).isEmpty()) {
+                activeDays.add(dow);
+            }
+        }
+
+        if (activeDays.isEmpty()) {
+            TextPaint emptyPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+            emptyPaint.setColor(0xFF667788);
+            emptyPaint.setTextSize(11.5f * pxPerDp);
+            emptyPaint.setTextAlign(Paint.Align.CENTER);
+            canvas.drawText(
+                    "Este horario aún no tiene bloques.",
+                    w * 0.5f,
+                    headerH + (h - headerH) * 0.5f,
+                    emptyPaint
+            );
+            canvas.restore();
+            drawCardBorder(canvas, cardPath, pxPerDp);
+            return bitmap;
+        }
+
+        // Rango horario autoajustado
+        int minStart = Integer.MAX_VALUE;
+        int maxEnd = Integer.MIN_VALUE;
+        for (ScheduleWidgetStore.WidgetBlock blk : schedule.blocks) {
+            minStart = Math.min(minStart, Math.max(0, blk.startMin));
+            maxEnd = Math.max(maxEnd, Math.min(1440, Math.max(blk.startMin + 30, blk.endMin)));
+        }
+        int startMin = Math.max(0, (minStart / 30) * 30 - 30);
+        int endMin = Math.min(1440, ((maxEnd + 29) / 30) * 30 + 30);
+        if (endMin - startMin < 240) {
+            int deficit = 240 - (endMin - startMin);
+            int before = Math.min(startMin, (deficit / 60) * 30);
+            startMin -= before;
+            endMin = Math.min(1440, startMin + 240);
+            if (endMin - startMin < 240) {
+                startMin = Math.max(0, endMin - 240);
+            }
+        }
+        int totalMinutes = Math.max(60, endMin - startMin);
+        int totalSlots = Math.max(2, Math.round(totalMinutes / 30f));
+
+        // Fila de días
+        float colHeaderH = Math.max(18f * pxPerDp, 22f * pxPerDp);
+        float timeColW = Math.max(30f * pxPerDp, Math.min(42f * pxPerDp, w * 0.14f));
+        float gridLeft = timeColW;
+        float gridW = w - gridLeft;
+        float dayColW = gridW / activeDays.size();
+
+        Paint colHdrPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        colHdrPaint.setShader(new LinearGradient(
+                0f, headerH, 0f, headerH + colHeaderH,
+                new int[]{0xFFF4FAFD, 0xFFE5F1F8},
+                null,
+                Shader.TileMode.CLAMP
+        ));
+        canvas.drawRect(0f, headerH, w, headerH + colHeaderH, colHdrPaint);
+        canvas.drawLine(0f, headerH + colHeaderH, w, headerH + colHeaderH, linePaint);
+
+        TextPaint colTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        colTextPaint.setColor(0xFF222222);
+        colTextPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        colTextPaint.setTextSize(9.5f * pxPerDp);
+        colTextPaint.setTextAlign(Paint.Align.CENTER);
+
+        TextPaint timeHdrPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        timeHdrPaint.setColor(0xFF667788);
+        timeHdrPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        timeHdrPaint.setTextSize(8.5f * pxPerDp);
+        timeHdrPaint.setTextAlign(Paint.Align.CENTER);
+
+        float colTextY = headerH + colHeaderH * 0.5f - (colTextPaint.ascent() + colTextPaint.descent()) * 0.5f;
+        canvas.drawText("HORA", timeColW * 0.5f, colTextY, timeHdrPaint);
+
+        Paint vSepPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        vSepPaint.setColor(0xFFD5E2E9);
+        vSepPaint.setStrokeWidth(Math.max(1f, 0.8f * pxPerDp));
+
+        for (int i = 0; i < activeDays.size(); i++) {
+            int dow = activeDays.get(i);
+            float cx = gridLeft + i * dayColW;
+            canvas.drawLine(cx, headerH, cx, h, vSepPaint);
+            String label = dayColW >= 78f * pxPerDp ? DAYS_FULL[dow] : DAYS_SHORT[dow];
+            canvas.drawText(label, cx + dayColW * 0.5f, colTextY, colTextPaint);
+        }
+
+        // Cuerpo horario
+        float bodyTop = headerH + colHeaderH;
+        float bodyH = Math.max(40f * pxPerDp, h - bodyTop);
+        float slotH = bodyH / totalSlots;
+
+        Paint timeColBg = new Paint();
+        timeColBg.setColor(0xFFFAFCFD);
+        canvas.drawRect(0f, bodyTop, gridLeft, h, timeColBg);
+        canvas.drawLine(gridLeft, bodyTop, gridLeft, h, vSepPaint);
+
+        Paint hourLinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        hourLinePaint.setColor(0xFFDCE7EE);
+        hourLinePaint.setStrokeWidth(Math.max(1f, 0.8f * pxPerDp));
+
+        Paint halfLinePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        halfLinePaint.setColor(0xFFEEF4F8);
+        halfLinePaint.setStrokeWidth(Math.max(1f, 0.7f * pxPerDp));
+        halfLinePaint.setPathEffect(new DashPathEffect(new float[]{3f * pxPerDp, 3f * pxPerDp}, 0f));
+
+        TextPaint axisPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        axisPaint.setColor(0xFF445566);
+        axisPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        axisPaint.setTextSize(8.2f * pxPerDp);
+        axisPaint.setTextAlign(Paint.Align.RIGHT);
+
+        float hourPx = slotH * 2f;
+        int hourStep = hourPx < 13f * pxPerDp ? 3 : (hourPx < 22f * pxPerDp ? 2 : 1);
+
+        for (int s = 0; s < totalSlots; s++) {
+            int m = startMin + s * 30;
+            float y = bodyTop + s * slotH;
+            boolean isHour = (m % 60) == 0;
+
+            if (s > 0) {
+                canvas.drawLine(0f, y, w, y, isHour ? hourLinePaint : halfLinePaint);
+            }
+
+            if (isHour && ((m / 60) % hourStep == 0)) {
+                String lbl = formatCompactHour(m);
+                float lblY = y - axisPaint.ascent() + 1.5f * pxPerDp;
+                if (lblY < h - 2f * pxPerDp) {
+                    canvas.drawText(lbl, gridLeft - 4f * pxPerDp, lblY, axisPaint);
+                }
+            }
+        }
+
+        // Bloques de horario por día activo
+        for (int i = 0; i < activeDays.size(); i++) {
+            int dow = activeDays.get(i);
+            float colX = gridLeft + i * dayColW;
+            List<LaidOutBlock> laidOut = computeOverlapLayout(rawByDay.get(dow));
+
+            for (LaidOutBlock entry : laidOut) {
+                int cStart = Math.max(startMin, entry.startMin);
+                int cEnd = Math.min(endMin, entry.endMin);
+                if (cEnd <= cStart) continue;
+
+                float topOff = ((cStart - startMin) / (float) totalMinutes) * bodyH;
+                float rawBh = ((cEnd - cStart) / (float) totalMinutes) * bodyH;
+
+                float subW = dayColW / Math.max(1, entry.totalCols);
+                float padX = Math.min(2f * pxPerDp, subW * 0.08f);
+                float bx = colX + entry.colIndex * subW + padX;
+                float bw = Math.max(6f * pxPerDp, subW - padX * 2f);
+                float by = bodyTop + topOff + 1f * pxPerDp;
+                float bh = Math.max(10f * pxPerDp, rawBh - 2f * pxPerDp);
+
+                int bgColor = parseColorSafe(entry.block.color);
+                boolean lightBg = isLightColor(bgColor);
+                int textColor = lightBg ? 0xFF1F2428 : 0xFFFFFFFF;
+
+                RectF bRect = new RectF(bx, by, bx + bw, by + bh);
+                Path bPath = new Path();
+                float br = 4f * pxPerDp;
+                bPath.addRoundRect(bRect, br, br, Path.Direction.CW);
+
+                Paint blkFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+                blkFill.setColor(bgColor);
+                canvas.drawPath(bPath, blkFill);
+
+                canvas.save();
+                canvas.clipPath(bPath);
+
+                // Brillo especular retro Web 2.0
+                Paint gloss = new Paint(Paint.ANTI_ALIAS_FLAG);
+                gloss.setShader(new LinearGradient(
+                        0f, by, 0f, by + bh,
+                        new int[]{0x44FFFFFF, 0x0FFFFFFF, 0x08000000, 0x24000000},
+                        new float[]{0f, 0.49f, 0.5f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+                canvas.drawRect(bRect, gloss);
+
+                float innerPad = 3.5f * pxPerDp;
+                float innerW = Math.max(4f * pxPerDp, bw - innerPad * 2f);
+
+                TextPaint blkTitlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+                blkTitlePaint.setColor(textColor);
+                blkTitlePaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+                blkTitlePaint.setTextSize(bh < 18f * pxPerDp ? 8f * pxPerDp : 9.2f * pxPerDp);
+
+                float textBaseline = by + 2.5f * pxPerDp - blkTitlePaint.ascent();
+                CharSequence fitTitle = TextUtils.ellipsize(
+                        entry.block.title != null ? entry.block.title : "Bloque",
+                        blkTitlePaint,
+                        innerW,
+                        TextUtils.TruncateAt.END
+                );
+                canvas.drawText(fitTitle, 0, fitTitle.length(), bx + innerPad, textBaseline, blkTitlePaint);
+
+                String sub = entry.block.subtitle != null ? entry.block.subtitle.trim() : "";
+                if (!sub.isEmpty() && bh >= 24f * pxPerDp) {
+                    TextPaint blkSubPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+                    blkSubPaint.setColor(textColor);
+                    blkSubPaint.setAlpha(225);
+                    blkSubPaint.setTextSize(7.8f * pxPerDp);
+                    float subY = textBaseline + blkTitlePaint.descent() - blkSubPaint.ascent() + 1f * pxPerDp;
+                    if (subY <= by + bh - 2f * pxPerDp) {
+                        CharSequence fitSub = TextUtils.ellipsize(sub, blkSubPaint, innerW, TextUtils.TruncateAt.END);
+                        canvas.drawText(fitSub, 0, fitSub.length(), bx + innerPad, subY, blkSubPaint);
+                    }
+                }
+
+                canvas.restore();
+
+                Paint blkBorder = new Paint(Paint.ANTI_ALIAS_FLAG);
+                blkBorder.setStyle(Paint.Style.STROKE);
+                blkBorder.setStrokeWidth(Math.max(1f, 0.8f * pxPerDp));
+                blkBorder.setColor(0x45000000);
+                canvas.drawPath(bPath, blkBorder);
+            }
+        }
+
+        canvas.restore();
+        drawCardBorder(canvas, cardPath, pxPerDp);
+        return bitmap;
+    }
+
+    private static void drawCardBorder(Canvas canvas, Path cardPath, float pxPerDp) {
+        Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        borderPaint.setStyle(Paint.Style.STROKE);
+        borderPaint.setStrokeWidth(Math.max(1.5f, 1.5f * pxPerDp));
+        borderPaint.setColor(0xFF96BDD4);
+        canvas.drawPath(cardPath, borderPaint);
+    }
+
+    private static String formatCompactHour(int minutes) {
+        int clamped = Math.max(0, Math.min(1440, minutes));
+        if (clamped == 1440) return "12a";
+        int h24 = clamped / 60;
+        String suffix = h24 >= 12 ? "p" : "a";
+        int h12 = h24 % 12 == 0 ? 12 : h24 % 12;
+        return h12 + suffix;
+    }
+
+    private static int parseColorSafe(String hex) {
+        if (hex == null || hex.trim().isEmpty()) return 0xFF0084B4;
+        try {
+            return Color.parseColor(hex.trim());
+        } catch (Exception e) {
+            return 0xFF0084B4;
+        }
+    }
+
+    private static boolean isLightColor(int color) {
+        double r = Color.red(color) / 255.0;
+        double g = Color.green(color) / 255.0;
+        double b = Color.blue(color) / 255.0;
+        double lum = 0.299 * r + 0.587 * g + 0.114 * b;
+        return lum > 0.68;
+    }
+
+    private static List<LaidOutBlock> computeOverlapLayout(List<ScheduleWidgetStore.WidgetBlock> items) {
+        if (items == null || items.isEmpty()) return Collections.emptyList();
+        List<LaidOutBlock> normalized = new ArrayList<>();
+        for (ScheduleWidgetStore.WidgetBlock b : items) {
+            LaidOutBlock entry = new LaidOutBlock();
+            entry.block = b;
+            entry.startMin = Math.max(0, Math.min(1410, b.startMin));
+            entry.endMin = Math.max(entry.startMin + 15, Math.min(1440, b.endMin));
+            normalized.add(entry);
+        }
+        Collections.sort(normalized, (a, b) -> {
+            int cmp = Integer.compare(a.startMin, b.startMin);
+            return cmp != 0 ? cmp : Integer.compare(b.endMin - b.startMin, a.endMin - a.startMin);
+        });
+
+        List<List<LaidOutBlock>> clusters = new ArrayList<>();
+        List<LaidOutBlock> current = new ArrayList<>();
+        int clusterMaxEnd = -1;
+        for (LaidOutBlock item : normalized) {
+            if (current.isEmpty() || item.startMin < clusterMaxEnd) {
+                current.add(item);
+                clusterMaxEnd = Math.max(clusterMaxEnd, item.endMin);
+            } else {
+                clusters.add(current);
+                current = new ArrayList<>();
+                current.add(item);
+                clusterMaxEnd = item.endMin;
+            }
+        }
+        if (!current.isEmpty()) clusters.add(current);
+
+        List<LaidOutBlock> out = new ArrayList<>();
+        for (List<LaidOutBlock> cluster : clusters) {
+            List<Integer> colEnds = new ArrayList<>();
+            for (LaidOutBlock item : cluster) {
+                int colIdx = -1;
+                for (int c = 0; c < colEnds.size(); c++) {
+                    if (colEnds.get(c) <= item.startMin) {
+                        colIdx = c;
+                        colEnds.set(c, item.endMin);
+                        break;
+                    }
+                }
+                if (colIdx == -1) {
+                    colIdx = colEnds.size();
+                    colEnds.add(item.endMin);
+                }
+                item.colIndex = colIdx;
+            }
+            int totalCols = Math.max(1, colEnds.size());
+            for (LaidOutBlock item : cluster) {
+                item.totalCols = totalCols;
+                out.add(item);
+            }
+        }
+        return out;
+    }
+}

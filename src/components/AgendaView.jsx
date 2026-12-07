@@ -29,7 +29,8 @@ export default function AgendaView({
   const [blockModal, setBlockModal] = useState({
     open: false,
     schedule: null,
-    block: null,
+    subject: null,
+    focusedSlotId: null,
     defaultDayOfWeek: 0,
     defaultStartMin: 480
   });
@@ -46,7 +47,8 @@ export default function AgendaView({
       setBlockModal({
         open: false,
         schedule: null,
-        block: null,
+        subject: null,
+        focusedSlotId: null,
         defaultDayOfWeek: 0,
         defaultStartMin: 480
       });
@@ -72,18 +74,19 @@ export default function AgendaView({
     setPeriodModal({ open: false, schedule: null });
   };
 
-  const handleSaveBlock = async (blockPayload) => {
+  const handleSaveSubject = async (subjectPayload) => {
     const targetSchedule = blockModal.schedule;
     if (!targetSchedule) return;
-    const currentBlocks = Array.isArray(targetSchedule.blocks) ? targetSchedule.blocks : [];
-    const exists = currentBlocks.some((b) => b.id === blockPayload.id);
-    const nextBlocks = exists
-      ? currentBlocks.map((b) => (b.id === blockPayload.id ? blockPayload : b))
-      : [...currentBlocks, blockPayload];
+    const currentSubjects = Array.isArray(targetSchedule.subjects) ? targetSchedule.subjects : [];
+    const exists = currentSubjects.some((s) => s.id === subjectPayload.id);
+    const nextSubjects = exists
+      ? currentSubjects.map((s) => (s.id === subjectPayload.id ? subjectPayload : s))
+      : [...currentSubjects, subjectPayload];
 
+    const { blocks: _legacyBlocks, ...cleanSchedule } = targetSchedule;
     const updatedSchedule = {
-      ...targetSchedule,
-      blocks: nextBlocks,
+      ...cleanSchedule,
+      subjects: nextSubjects,
       updatedAt: new Date().toISOString()
     };
     const nextSchedules = schedules.map((s) =>
@@ -91,33 +94,36 @@ export default function AgendaView({
     );
     await onSaveSchedules(
       nextSchedules,
-      exists ? 'Bloque actualizado' : 'Bloque agregado al horario'
+      exists ? 'Asignatura actualizada' : 'Asignatura agregada al horario'
     );
     setBlockModal({
       open: false,
       schedule: null,
-      block: null,
+      subject: null,
+      focusedSlotId: null,
       defaultDayOfWeek: 0,
       defaultStartMin: 480
     });
   };
 
-  const handleDeleteBlock = async (targetBlock) => {
+  const handleDeleteSubject = async (targetSubject) => {
     const targetSchedule = blockModal.schedule;
     if (!targetSchedule) return;
+    const { blocks: _legacyBlocks, ...cleanSchedule } = targetSchedule;
     const updatedSchedule = {
-      ...targetSchedule,
-      blocks: (targetSchedule.blocks || []).filter((b) => b.id !== targetBlock.id),
+      ...cleanSchedule,
+      subjects: (targetSchedule.subjects || []).filter((s) => s.id !== targetSubject.id),
       updatedAt: new Date().toISOString()
     };
     const nextSchedules = schedules.map((s) =>
       s.id === updatedSchedule.id ? updatedSchedule : s
     );
-    await onSaveSchedules(nextSchedules, 'Bloque eliminado del horario');
+    await onSaveSchedules(nextSchedules, 'Asignatura eliminada del horario');
     setBlockModal({
       open: false,
       schedule: null,
-      block: null,
+      subject: null,
+      focusedSlotId: null,
       defaultDayOfWeek: 0,
       defaultStartMin: 480
     });
@@ -176,20 +182,40 @@ export default function AgendaView({
             setBlockModal({
               open: true,
               schedule: sch,
-              block: null,
+              subject: null,
+              focusedSlotId: null,
               defaultDayOfWeek: dayOfWeek,
               defaultStartMin: startMin
             })
           }
-          onEditBlock={(sch, blk) =>
+          onEditBlock={(sch, blk) => {
+            const matchedSubject =
+              (sch.subjects || []).find((s) => s.id === blk.subjectId) ||
+              blk.subject || {
+                id: blk.subjectId || blk.id,
+                title: blk.title,
+                group: blk.group || '',
+                color: blk.color || '#0084B4',
+                details: blk.details || '',
+                slots: [
+                  {
+                    id: blk.slotId || blk.id,
+                    dayOfWeek: blk.dayOfWeek,
+                    startMin: blk.startMin,
+                    endMin: blk.endMin,
+                    room: blk.room || ''
+                  }
+                ]
+              };
             setBlockModal({
               open: true,
               schedule: sch,
-              block: blk,
+              subject: matchedSubject,
+              focusedSlotId: blk.slotId || blk.id,
               defaultDayOfWeek: blk.dayOfWeek,
               defaultStartMin: blk.startMin
-            })
-          }
+            });
+          }}
           onViewBlockDetail={(blk, sch) =>
             setDetailItem({ kind: 'block', data: blk, schedule: sch })
           }
@@ -226,18 +252,21 @@ export default function AgendaView({
 
       <ScheduleBlockModal
         open={blockModal.open}
-        initialBlock={blockModal.block}
+        initialSubject={blockModal.subject}
+        focusedSlotId={blockModal.focusedSlotId}
+        existingSubjects={blockModal.schedule?.subjects || []}
         defaultDayOfWeek={blockModal.defaultDayOfWeek}
         defaultStartMin={blockModal.defaultStartMin}
         scheduleName={blockModal.schedule?.name || ''}
         weekStartDay={weekStartDay}
-        onSave={handleSaveBlock}
-        onDelete={handleDeleteBlock}
+        onSave={handleSaveSubject}
+        onDelete={handleDeleteSubject}
         onClose={() =>
           setBlockModal({
             open: false,
             schedule: null,
-            block: null,
+            subject: null,
+            focusedSlotId: null,
             defaultDayOfWeek: 0,
             defaultStartMin: 480
           })

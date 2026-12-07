@@ -2,6 +2,8 @@ import { isLightColor } from './constants';
 import {
   computeAutoFitTimeRange,
   computeOverlapLayout,
+  expandScheduleBlocks,
+  formatBlockSubtitle,
   formatMinutesTo12h,
   formatScheduleRangeLabel,
   getOrderedWeekdays
@@ -111,7 +113,7 @@ function triggerDownload(url, fileName) {
  * los días de la semana que tienen al menos un bloque asignado.
  */
 export async function exportScheduleToPng(schedule, { weekStartDay = 0 } = {}) {
-  const blocks = Array.isArray(schedule?.blocks) ? schedule.blocks : [];
+  const blocks = expandScheduleBlocks(schedule);
   if (!schedule || blocks.length === 0) {
     return { exported: false, reason: 'empty' };
   }
@@ -134,15 +136,16 @@ export async function exportScheduleToPng(schedule, { weekStartDay = 0 } = {}) {
   const totalSlots = Math.max(2, Math.round(totalMinutes / 30));
 
   const scale = 2;
-  const pad = 24;
-  const cardHeaderH = 66;
+  const pad = 22;
+  const shellPad = 9;
+  const cardHeaderH = 68;
   const colHeaderH = 38;
   const timeColW = 92;
 
   const logicalW =
     activeDays.length >= 5
       ? 1280
-      : Math.max(540, pad * 2 + timeColW + activeDays.length * 220);
+      : Math.max(580, (pad + shellPad) * 2 + timeColW + activeDays.length * 220);
   const logicalH = 720;
 
   const canvas = document.createElement('canvas');
@@ -156,70 +159,218 @@ export async function exportScheduleToPng(schedule, { weekStartDay = 0 } = {}) {
 
   const fontFamily = '"Helvetica Neue", Helvetica, Arial, sans-serif';
 
-  // Fondo clásico Twitter 2010
-  ctx.fillStyle = '#C0DEED';
+  // Cielo azul clásico Twitter 2010 + nubes vectoriales suaves
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, logicalH);
+  skyGrad.addColorStop(0, '#8EC1DA');
+  skyGrad.addColorStop(0.32, '#B4D8EA');
+  skyGrad.addColorStop(0.62, '#C0DEED');
+  skyGrad.addColorStop(1, '#C0DEED');
+  ctx.fillStyle = skyGrad;
   ctx.fillRect(0, 0, logicalW, logicalH);
 
-  const cardX = pad;
-  const cardY = pad;
-  const cardW = logicalW - pad * 2;
-  const cardH = logicalH - pad * 2;
-  const cardR = 8;
+  // Capa trasera de nubes azul pálido (#D8EEF8)
+  ctx.save();
+  ctx.fillStyle = '#D8EEF8';
+  ctx.globalAlpha = 0.65;
+  const drawEllipse = (cx, cy, rx, ry) => {
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  drawEllipse(150, 96, 130, 34);
+  drawEllipse(logicalW * 0.5, 84, 155, 38);
+  drawEllipse(logicalW - 160, 102, 130, 32);
+
+  // Nubes blancas suaves en la franja superior del cielo
+  ctx.fillStyle = '#FFFFFF';
+  ctx.globalAlpha = 0.85;
+  const drawCloudCluster = (baseX, baseY, s = 1) => {
+    const puffs = [
+      [0, 16, 26],
+      [34, 4, 34],
+      [74, 10, 29],
+      [106, 20, 22]
+    ];
+    puffs.forEach(([dx, dy, r]) => {
+      ctx.beginPath();
+      ctx.arc(baseX + dx * s, baseY + dy * s, r * s, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    drawRoundedRectPath(
+      ctx,
+      baseX - 18 * s,
+      baseY + 12 * s,
+      140 * s,
+      26 * s,
+      13 * s
+    );
+    ctx.fill();
+  };
+  drawCloudCluster(42, 42, 0.95);
+  drawCloudCluster(logicalW * 0.42, 28, 1.05);
+  drawCloudCluster(logicalW - 195, 48, 0.9);
+  ctx.restore();
+
+  // Contenedor translúcido .tw-shell alrededor de la tarjeta
+  const shellX = pad;
+  const shellY = pad;
+  const shellW = logicalW - pad * 2;
+  const shellH = logicalH - pad * 2;
+  const shellR = 9;
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(24, 75, 105, 0.18)';
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 2;
+  drawRoundedRectPath(ctx, shellX, shellY, shellW, shellH, shellR);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.58)';
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  drawRoundedRectPath(ctx, shellX + 0.5, shellY + 0.5, shellW - 1, shellH - 1, shellR);
+  ctx.strokeStyle = 'rgba(93, 155, 189, 0.48)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.clip();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+  ctx.fillRect(shellX, shellY, shellW, 1);
+  ctx.restore();
+
+  const cardX = shellX + shellPad;
+  const cardY = shellY + shellPad;
+  const cardW = shellW - shellPad * 2;
+  const cardH = shellH - shellPad * 2;
+  const cardR = 6;
 
   // Sombra + tarjeta blanca principal
   ctx.save();
-  ctx.shadowColor = 'rgba(0, 42, 68, 0.16)';
-  ctx.shadowBlur = 12;
-  ctx.shadowOffsetY = 3;
+  ctx.shadowColor = 'rgba(0, 32, 54, 0.14)';
+  ctx.shadowBlur = 6;
+  ctx.shadowOffsetY = 2;
   drawRoundedRectPath(ctx, cardX, cardY, cardW, cardH, cardR);
   ctx.fillStyle = '#FFFFFF';
   ctx.fill();
   ctx.restore();
 
-  // Cabecera superior de la tarjeta
+  // Cabecera superior biselada estilo Web 2.0 (4 paradas + brillo blanco superior)
   ctx.save();
   drawTopRoundedRectPath(ctx, cardX, cardY, cardW, cardHeaderH, cardR);
   const hdrGrad = ctx.createLinearGradient(0, cardY, 0, cardY + cardHeaderH);
-  hdrGrad.addColorStop(0, '#F8FBFD');
-  hdrGrad.addColorStop(1, '#E6F2F8');
+  hdrGrad.addColorStop(0, '#FFFFFF');
+  hdrGrad.addColorStop(0.48, '#F1F8FC');
+  hdrGrad.addColorStop(0.51, '#E2F0F8');
+  hdrGrad.addColorStop(1, '#D7EAF5');
   ctx.fillStyle = hdrGrad;
   ctx.fill();
+  ctx.clip();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(cardX, cardY, cardW, 1);
   ctx.restore();
 
-  ctx.strokeStyle = '#C6D9E3';
+  ctx.strokeStyle = '#B6CFDD';
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(cardX, cardY + cardHeaderH + 0.5);
   ctx.lineTo(cardX + cardW, cardY + cardHeaderH + 0.5);
   ctx.stroke();
 
-  // Píldora derecha con conteo de días y bloques
-  const countText = `${activeDays.length} ${activeDays.length === 1 ? 'día' : 'días'} · ${blocks.length} ${blocks.length === 1 ? 'bloque' : 'bloques'}`;
-  ctx.font = `700 12px ${fontFamily}`;
-  const pillW = Math.ceil(ctx.measureText(countText).width) + 22;
-  const pillH = 26;
-  const pillX = cardX + cardW - 18 - pillW;
-  const pillY = cardY + Math.round((cardHeaderH - pillH) / 2);
+  // Insignia retro dividida estilo 2010: [ n días ] | [ n bloques ]
+  const daysText = `${activeDays.length} ${activeDays.length === 1 ? 'día' : 'días'}`;
+  const blocksText = `${blocks.length} ${blocks.length === 1 ? 'bloque' : 'bloques'}`;
+  ctx.font = `700 11.5px ${fontFamily}`;
+  const leftSegW = Math.ceil(ctx.measureText(daysText).width) + 22;
+  const rightSegW = Math.ceil(ctx.measureText(blocksText).width) + 22;
+  const badgeW = leftSegW + rightSegW;
+  const badgeH = 26;
+  const badgeX = cardX + cardW - 18 - badgeW;
+  const badgeY = cardY + Math.round((cardHeaderH - badgeH) / 2);
 
-  drawRoundedRectPath(ctx, pillX, pillY, pillW, pillH, 4);
-  ctx.fillStyle = '#E8F4FA';
+  // Sombra exterior de la insignia retro dividida
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.14)';
+  ctx.shadowBlur = 2;
+  ctx.shadowOffsetY = 1;
+  drawRoundedRectPath(ctx, badgeX, badgeY, badgeW, badgeH, 4);
+  ctx.fillStyle = '#FFFFFF';
   ctx.fill();
-  ctx.strokeStyle = '#9EC8DE';
+  ctx.restore();
+
+  // Segmento izquierdo azul glossy (.tw-btn-primary) y segmento derecho plateado (.tw-btn-secondary)
+  ctx.save();
+  drawRoundedRectPath(ctx, badgeX, badgeY, badgeW, badgeH, 4);
+  ctx.clip();
+
+  const blueGrad = ctx.createLinearGradient(0, badgeY, 0, badgeY + badgeH);
+  blueGrad.addColorStop(0, '#48C6F5');
+  blueGrad.addColorStop(0.5, '#24AEE8');
+  blueGrad.addColorStop(0.51, '#109AD8');
+  blueGrad.addColorStop(1, '#0585C4');
+  ctx.fillStyle = blueGrad;
+  ctx.fillRect(badgeX, badgeY, leftSegW, badgeH);
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+  ctx.fillRect(badgeX, badgeY + 1, leftSegW, 1);
+
+  const silverGrad = ctx.createLinearGradient(0, badgeY, 0, badgeY + badgeH);
+  silverGrad.addColorStop(0, '#FFFFFF');
+  silverGrad.addColorStop(0.5, '#F4F4F4');
+  silverGrad.addColorStop(0.51, '#E7E7E7');
+  silverGrad.addColorStop(1, '#DCDCDC');
+  ctx.fillStyle = silverGrad;
+  ctx.fillRect(badgeX + leftSegW, badgeY, rightSegW, badgeH);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(badgeX + leftSegW, badgeY + 1, rightSegW, 1);
+  ctx.restore();
+
+  // Borde azul al segmento izquierdo + borde gris y divisor al derecho
+  ctx.save();
+  drawRoundedRectPath(ctx, badgeX + 0.5, badgeY + 0.5, badgeW - 1, badgeH - 1, 4);
+  ctx.strokeStyle = '#B4C4CE';
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  ctx.fillStyle = '#056DA1';
+  ctx.strokeStyle = '#0573B0';
+  ctx.beginPath();
+  ctx.moveTo(badgeX + leftSegW + 0.5, badgeY + 0.5);
+  ctx.lineTo(badgeX + 4, badgeY + 0.5);
+  ctx.quadraticCurveTo(badgeX + 0.5, badgeY + 0.5, badgeX + 0.5, badgeY + 4);
+  ctx.lineTo(badgeX + 0.5, badgeY + badgeH - 4);
+  ctx.quadraticCurveTo(badgeX + 0.5, badgeY + badgeH - 0.5, badgeX + 4, badgeY + badgeH - 0.5);
+  ctx.lineTo(badgeX + leftSegW + 0.5, badgeY + badgeH - 0.5);
+  ctx.closePath();
+  ctx.stroke();
+  ctx.restore();
+
+  // Texto grabado de ambos segmentos
+  ctx.save();
+  ctx.font = `700 11.5px ${fontFamily}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(countText, pillX + pillW / 2, pillY + pillH / 2 + 0.5);
 
-  // Título (sin cursiva ni asteriscos) y subtítulo de vigencia
-  const titleMaxW = Math.max(180, pillX - (cardX + 20) - 14);
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+  ctx.fillText(daysText, badgeX + leftSegW / 2, badgeY + badgeH / 2 - 0.5);
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(daysText, badgeX + leftSegW / 2, badgeY + badgeH / 2 + 0.5);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(blocksText, badgeX + leftSegW + rightSegW / 2, badgeY + badgeH / 2 + 1.5);
+  ctx.fillStyle = '#333333';
+  ctx.fillText(blocksText, badgeX + leftSegW + rightSegW / 2, badgeY + badgeH / 2 + 0.5);
+  ctx.restore();
+
+  // Título en relieve (.tw-emboss, sin cursiva ni asteriscos) y subtítulo de vigencia
+  const titleMaxW = Math.max(180, badgeX - (cardX + 20) - 14);
+  const titleText = fitTextWithEllipsis(ctx, schedule.name || 'Horario', titleMaxW);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.font = `700 18px ${fontFamily}`;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+  ctx.fillText(titleText, cardX + 20, cardY + 30);
   ctx.fillStyle = '#222222';
-  ctx.fillText(fitTextWithEllipsis(ctx, schedule.name || 'Horario', titleMaxW), cardX + 20, cardY + 29);
+  ctx.fillText(titleText, cardX + 20, cardY + 29);
 
   ctx.font = `500 12px ${fontFamily}`;
   ctx.fillStyle = '#556677';
@@ -229,15 +380,20 @@ export async function exportScheduleToPng(schedule, { weekStartDay = 0 } = {}) {
     cardY + 49
   );
 
-  // Fila de cabecera de columnas (Hora + solo días con bloques)
+  // Fila de cabecera de columnas biselada (Hora + solo días con bloques)
   const colHdrY = cardY + cardHeaderH;
   const colHdrGrad = ctx.createLinearGradient(0, colHdrY, 0, colHdrY + colHeaderH);
-  colHdrGrad.addColorStop(0, '#F4FAFD');
-  colHdrGrad.addColorStop(1, '#E6F2F8');
+  colHdrGrad.addColorStop(0, '#FFFFFF');
+  colHdrGrad.addColorStop(0.5, '#F1F7FA');
+  colHdrGrad.addColorStop(0.51, '#E2EEF5');
+  colHdrGrad.addColorStop(1, '#D8E8F2');
   ctx.fillStyle = colHdrGrad;
   ctx.fillRect(cardX, colHdrY, cardW, colHeaderH);
 
-  ctx.strokeStyle = '#C6D9E3';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+  ctx.fillRect(cardX, colHdrY, cardW, 1);
+
+  ctx.strokeStyle = '#B6CFDD';
   ctx.beginPath();
   ctx.moveTo(cardX, colHdrY + colHeaderH + 0.5);
   ctx.lineTo(cardX + cardW, colHdrY + colHeaderH + 0.5);
@@ -248,22 +404,27 @@ export async function exportScheduleToPng(schedule, { weekStartDay = 0 } = {}) {
   const dayColW = gridW / activeDays.length;
 
   ctx.font = `700 11px ${fontFamily}`;
-  ctx.fillStyle = '#667788';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText('HORA', cardX + timeColW / 2, colHdrY + colHeaderH / 2 + 1);
+  ctx.fillStyle = '#667788';
   ctx.fillText('HORA', cardX + timeColW / 2, colHdrY + colHeaderH / 2);
 
   activeDays.forEach((day, idx) => {
     const colX = gridLeft + idx * dayColW;
-    ctx.strokeStyle = '#D5E2E9';
+    ctx.strokeStyle = '#C8DCE7';
     ctx.beginPath();
     ctx.moveTo(colX + 0.5, colHdrY);
     ctx.lineTo(colX + 0.5, colHdrY + colHeaderH);
     ctx.stroke();
 
+    const dayLabel = day.longLabel.toUpperCase();
     ctx.font = `700 12px ${fontFamily}`;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillText(dayLabel, colX + dayColW / 2, colHdrY + colHeaderH / 2 + 1);
     ctx.fillStyle = '#222222';
-    ctx.fillText(day.longLabel.toUpperCase(), colX + dayColW / 2, colHdrY + colHeaderH / 2);
+    ctx.fillText(dayLabel, colX + dayColW / 2, colHdrY + colHeaderH / 2);
   });
 
   // Cuerpo horario
@@ -348,21 +509,36 @@ export async function exportScheduleToPng(schedule, { weekStartDay = 0 } = {}) {
       const light = isLightColor(bg);
       const textColor = light ? '#1F2428' : '#FFFFFF';
 
-      // Fondo sólido + brillo superior retro
+      // Sombra exterior sutil del bloque
       ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.18)';
+      ctx.shadowBlur = 3;
+      ctx.shadowOffsetY = 1;
       drawRoundedRectPath(ctx, bx, by, bw, bh, 5);
       ctx.fillStyle = bg;
       ctx.fill();
+      ctx.restore();
+
+      // Gradiente especular Web 2.0 + brillo interior blanco superior + texto
+      ctx.save();
+      drawRoundedRectPath(ctx, bx, by, bw, bh, 5);
       ctx.clip();
 
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
-      ctx.fillRect(bx, by, bw, Math.min(2, bh));
+      const glossGrad = ctx.createLinearGradient(0, by, 0, by + bh);
+      glossGrad.addColorStop(0, 'rgba(255, 255, 255, 0.28)');
+      glossGrad.addColorStop(0.49, 'rgba(255, 255, 255, 0.06)');
+      glossGrad.addColorStop(0.5, 'rgba(0, 0, 0, 0.03)');
+      glossGrad.addColorStop(1, 'rgba(0, 0, 0, 0.15)');
+      ctx.fillStyle = glossGrad;
+      ctx.fillRect(bx, by, bw, bh);
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+      ctx.fillRect(bx, by, bw, Math.min(1.5, bh));
 
       // Contenido de texto recortado dentro del bloque
       const padX = 7;
       const padY = 5;
       const innerW = Math.max(8, bw - padX * 2);
-      ctx.fillStyle = textColor;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
 
@@ -370,24 +546,42 @@ export async function exportScheduleToPng(schedule, { weekStartDay = 0 } = {}) {
       ctx.font = `700 12px ${fontFamily}`;
       const maxTitleLines = bh >= 64 ? 2 : 1;
       const titleLines = wrapLines(ctx, blk.title, innerW, maxTitleLines);
+      const embossShadow = light ? 'rgba(255, 255, 255, 0.55)' : 'rgba(0, 0, 0, 0.34)';
+      const embossDy = light ? 1 : -1;
       for (const line of titleLines) {
         if (cursorY + 13 > by + bh - 3) break;
+        ctx.fillStyle = embossShadow;
+        ctx.fillText(line, bx + padX, cursorY + embossDy);
+        ctx.fillStyle = textColor;
         ctx.fillText(line, bx + padX, cursorY);
         cursorY += 14;
       }
 
-      if (bh >= 38 && blk.details && cursorY + 12 <= by + bh - (bh >= 52 ? 15 : 4)) {
+      const subtitle = formatBlockSubtitle(blk);
+      if (bh >= 36 && subtitle && cursorY + 12 <= by + bh - (bh >= 52 ? 15 : 4)) {
         ctx.save();
-        ctx.globalAlpha = 0.88;
-        ctx.font = `500 10.5px ${fontFamily}`;
+        ctx.globalAlpha = 0.92;
+        ctx.font = `600 10.5px ${fontFamily}`;
+        ctx.fillStyle = textColor;
+        ctx.fillText(fitTextWithEllipsis(ctx, subtitle, innerW), bx + padX, cursorY + 1);
+        ctx.restore();
+        cursorY += 13;
+      }
+
+      if (bh >= 66 && blk.details && cursorY + 12 <= by + bh - 16) {
+        ctx.save();
+        ctx.globalAlpha = 0.86;
+        ctx.font = `500 10px ${fontFamily}`;
+        ctx.fillStyle = textColor;
         ctx.fillText(fitTextWithEllipsis(ctx, blk.details, innerW), bx + padX, cursorY + 1);
         ctx.restore();
       }
 
       if (bh >= 52) {
         ctx.save();
-        ctx.globalAlpha = 0.82;
+        ctx.globalAlpha = 0.84;
         ctx.font = `600 9.5px ${fontFamily}`;
+        ctx.fillStyle = textColor;
         ctx.textBaseline = 'bottom';
         ctx.fillText(
           fitTextWithEllipsis(
@@ -405,8 +599,8 @@ export async function exportScheduleToPng(schedule, { weekStartDay = 0 } = {}) {
 
       // Borde nítido del bloque
       ctx.save();
-      drawRoundedRectPath(ctx, bx, by, bw, bh, 5);
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.22)';
+      drawRoundedRectPath(ctx, bx + 0.5, by + 0.5, bw - 1, bh - 1, 5);
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.28)';
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.restore();
@@ -417,7 +611,7 @@ export async function exportScheduleToPng(schedule, { weekStartDay = 0 } = {}) {
 
   // Borde exterior de la tarjeta
   drawRoundedRectPath(ctx, cardX + 0.5, cardY + 0.5, cardW - 1, cardH - 1, cardR);
-  ctx.strokeStyle = '#B4C8D4';
+  ctx.strokeStyle = '#B6CFDD';
   ctx.lineWidth = 1;
   ctx.stroke();
 
