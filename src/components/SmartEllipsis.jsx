@@ -14,10 +14,13 @@ export default function SmartEllipsis({
   lines = 1,
   as = 'p',
   className = '',
+  style,
   title
 }) {
   const ref = useRef(null);
   const str = String(text ?? '');
+  const fontSizeDep = style?.fontSize;
+  const lineHeightDep = style?.lineHeight;
 
   useLayoutEffect(() => {
     const el = ref.current;
@@ -79,7 +82,7 @@ export default function SmartEllipsis({
 
     window.addEventListener('resize', compute);
     return () => window.removeEventListener('resize', compute);
-  }, [str, lines, className]);
+  }, [str, lines, className, fontSizeDep, lineHeightDep]);
 
   const Tag = as;
   const baseClass =
@@ -91,6 +94,7 @@ export default function SmartEllipsis({
     <Tag
       ref={ref}
       title={title}
+      style={style}
       className={`${baseClass} ${className}`.trim()}
     >
       {str}

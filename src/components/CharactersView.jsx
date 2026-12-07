@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useLayoutEffect } from 'react';
 import {
   Plus,
   Search,
@@ -15,6 +15,97 @@ import { getCharacterRankBadgeClass } from '../utils/constants';
 import { compareNullableValues, getCreatedTimestamp, getModifiedTimestamp } from '../utils/dates';
 import { stripHtmlToText } from '../utils/html';
 import SmartEllipsis from './SmartEllipsis';
+
+const BASE_FONT_SIZE = 13;
+const MIN_FONT_SIZE = 8;
+const LINE_HEIGHT_RATIO = 1.5;
+const BASE_LINE_HEIGHT = BASE_FONT_SIZE * LINE_HEIGHT_RATIO;
+const VIEW_FOOTER_ESTIMATE = 23;
+
+function DynamicCharacterExcerpt({ text, editMode }) {
+  const containerRef = useRef(null);
+  const [layout, setLayout] = useState(() => ({
+    lines: editMode ? 5 : 6,
+    fontSize: BASE_FONT_SIZE
+  }));
+
+  useLayoutEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const measure = () => {
+      const availH = el.clientHeight;
+      if (availH <= 0) return;
+
+      let viewAvailH = availH;
+      if (editMode) {
+        const footerEl = el.nextElementSibling;
+        if (footerEl) {
+          const extraFooterH = Math.max(0, footerEl.offsetHeight - VIEW_FOOTER_ESTIMATE);
+          viewAvailH = availH + extraFooterH;
+        }
+      }
+
+      const viewLinesAtBase = Math.floor(viewAvailH / BASE_LINE_HEIGHT);
+      let fontSize;
+      let viewLines;
+
+      if (viewLinesAtBase > 2) {
+        fontSize = BASE_FONT_SIZE;
+        viewLines = viewLinesAtBase;
+      } else {
+        viewLines = 2;
+        const rawFs = (viewAvailH - 1) / (2 * LINE_HEIGHT_RATIO);
+        fontSize = Math.max(
+          MIN_FONT_SIZE,
+          Math.min(BASE_FONT_SIZE, Math.floor(rawFs * 2) / 2)
+        );
+      }
+
+      let lines = editMode ? Math.max(1, viewLines - 1) : viewLines;
+      const neededH = lines * fontSize * LINE_HEIGHT_RATIO;
+
+      if (neededH > availH - 0.5) {
+        if (lines > 1) {
+          lines = Math.max(1, Math.floor((availH - 0.5) / (fontSize * LINE_HEIGHT_RATIO)));
+        }
+        if (lines === 1 && fontSize * LINE_HEIGHT_RATIO > availH - 0.5) {
+          fontSize = Math.max(
+            MIN_FONT_SIZE,
+            Math.min(fontSize, Math.floor(((availH - 0.5) / LINE_HEIGHT_RATIO) * 2) / 2)
+          );
+        }
+      }
+
+      setLayout((prev) =>
+        prev.lines === lines && prev.fontSize === fontSize ? prev : { lines, fontSize }
+      );
+    };
+
+    measure();
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [editMode]);
+
+  return (
+    <div ref={containerRef} className="flex-1 min-h-0 overflow-hidden mt-2">
+      <SmartEllipsis
+        as="p"
+        lines={layout.lines}
+        text={text || ''}
+        className="text-[#555555] leading-[1.5]"
+        style={{ fontSize: `${layout.fontSize}px` }}
+      />
+    </div>
+  );
+}
 
 export default function CharactersView({
   characters = [],
@@ -490,14 +581,7 @@ export default function CharactersView({
                         )}
                       </div>
 
-                      <div className="flex-1 min-h-0 overflow-hidden mt-2">
-                        <SmartEllipsis
-                          as="p"
-                          lines={editMode ? 5 : 6}
-                          text={excerpt || ''}
-                          className="text-[13px] text-[#555555] leading-[1.5]"
-                        />
-                      </div>
+                      <DynamicCharacterExcerpt text={excerpt || ''} editMode={editMode} />
 
                       <div className="shrink-0 mt-auto pt-2 border-t border-[#EDF3F6] flex flex-wrap items-center justify-between gap-2">
                         <SmartEllipsis
