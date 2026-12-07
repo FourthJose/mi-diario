@@ -1,5 +1,17 @@
 import React from 'react';
-import { BarChart3, CalendarDays, Gauge, Users, CheckSquare, Plus, Smile, Paintbrush, Eye } from 'lucide-react';
+import {
+  BarChart3,
+  CalendarDays,
+  Gauge,
+  Users,
+  CheckSquare,
+  Plus,
+  Smile,
+  Paintbrush,
+  Eye,
+  Crown,
+  Shield
+} from 'lucide-react';
 
 export default function Header({
   activeTab,
@@ -9,6 +21,9 @@ export default function Header({
   charactersCount,
   goalsCount,
   editMode = false,
+  canEditDiary = false,
+  userProfile = null,
+  onOpenAccount,
   onToggleEditMode,
   onNewEvent,
   onNewRating
@@ -78,7 +93,7 @@ export default function Header({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 py-1 lg:py-0 shrink-0 lg:justify-self-end">
-            {editMode && (
+            {canEditDiary && editMode && (
               <>
                 <button
                   type="button"
@@ -101,15 +116,47 @@ export default function Header({
               </>
             )}
 
-            <button
-              type="button"
-              onClick={onToggleEditMode}
-              title={editMode ? 'Cambiar a modo visualización' : 'Activar modo edición'}
-              aria-label={editMode ? 'Cambiar a modo visualización' : 'Activar modo edición'}
-              className="tw-btn-primary w-8 h-8 flex items-center justify-center p-0 cursor-pointer shrink-0 focus:outline-none focus-visible:outline-none"
-            >
-              {editMode ? <Eye size={15} /> : <Paintbrush size={15} />}
-            </button>
+            {canEditDiary && (
+              <button
+                type="button"
+                onClick={onToggleEditMode}
+                title={editMode ? 'Cambiar a modo visualización' : 'Activar modo edición'}
+                aria-label={editMode ? 'Cambiar a modo visualización' : 'Activar modo edición'}
+                className="tw-btn-primary w-8 h-8 flex items-center justify-center p-0 cursor-pointer shrink-0 focus:outline-none focus-visible:outline-none"
+              >
+                {editMode ? <Eye size={15} /> : <Paintbrush size={15} />}
+              </button>
+            )}
+
+            {userProfile && (
+              <button
+                type="button"
+                onClick={onOpenAccount}
+                title={`Ajustes de cuenta (@${userProfile.username})`}
+                aria-label="Ajustes de cuenta"
+                className="inline-flex items-center gap-1.5 h-8 px-1.5 xl:px-2.5 rounded-[4px] border border-black/70 bg-gradient-to-b from-[#3E3E3E] to-[#242424] hover:from-[#4A4A4A] hover:to-[#2C2C2C] text-white text-xs font-bold shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_1px_2px_rgba(0,0,0,0.4)] cursor-pointer shrink-0 focus:outline-none focus-visible:outline-none"
+              >
+                {userProfile.photoUrl ? (
+                  <img
+                    src={userProfile.photoUrl}
+                    alt={userProfile.username}
+                    className="w-5 h-5 rounded-[3px] object-cover border border-white/25 shrink-0"
+                  />
+                ) : (
+                  <span className="w-5 h-5 rounded-[3px] bg-gradient-to-b from-[#55CEF7] to-[#0284BA] text-[10px] font-bold text-white flex items-center justify-center shrink-0">
+                    {(userProfile.username || 'U').charAt(0).toUpperCase()}
+                  </span>
+                )}
+                <span className="hidden xl:inline max-w-[96px] truncate [text-shadow:0_-1px_0_rgba(0,0,0,0.7)]">
+                  @{userProfile.username}
+                </span>
+                {userProfile.role === 'owner' ? (
+                  <Crown size={12} className="text-[#FFD86B] shrink-0" />
+                ) : userProfile.role === 'admin' ? (
+                  <Shield size={12} className="text-[#55CEF7] shrink-0" />
+                ) : null}
+              </button>
+            )}
           </div>
         </div>
       </div>

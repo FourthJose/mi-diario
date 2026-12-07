@@ -24,17 +24,16 @@ export function resolveCropSourceUrl(src) {
   return raw;
 }
 
-function buildOutputFilename(fileName, mimeType) {
+function buildOutputFilename(fileName) {
   const base = String(fileName || 'imagen')
     .replace(/\.[^.]+$/, '')
     .replace(/[^a-zA-Z0-9_-]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 40) || 'imagen';
-  const ext = mimeType === 'image/png' ? 'png' : 'jpg';
-  return `${base}-recorte.${ext}`;
+  return `${base}-recorte.webp`;
 }
 
-export function cropImageToFile({ imageEl, crop, fileName, preserveAlpha = false }) {
+export function cropImageToFile({ imageEl, crop, fileName }) {
   return new Promise((resolve, reject) => {
     if (!imageEl || !imageEl.naturalWidth || !imageEl.naturalHeight) {
       reject(new Error('La imagen aún no ha terminado de cargar.'));
@@ -67,11 +66,8 @@ export function cropImageToFile({ imageEl, crop, fileName, preserveAlpha = false
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(imageEl, sx, sy, sw, sh, 0, 0, outW, outH);
 
-    const hasAlphaExt = /\.(png|webp|gif|avif|svg)(\?|$)/i.test(String(fileName || '')) ||
-      String(imageEl.src || '').startsWith('data:image/png') ||
-      String(imageEl.src || '').startsWith('data:image/webp');
-    const mimeType = preserveAlpha || hasAlphaExt ? 'image/png' : 'image/jpeg';
-    const quality = mimeType === 'image/jpeg' ? 0.92 : undefined;
+    const mimeType = 'image/webp';
+    const quality = 0.92;
 
     canvas.toBlob(
       (blob) => {
@@ -79,7 +75,7 @@ export function cropImageToFile({ imageEl, crop, fileName, preserveAlpha = false
           reject(new Error('No se pudo exportar la imagen recortada.'));
           return;
         }
-        const outFile = new File([blob], buildOutputFilename(fileName, mimeType), {
+        const outFile = new File([blob], buildOutputFilename(fileName), {
           type: mimeType
         });
         resolve(outFile);

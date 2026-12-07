@@ -8,10 +8,5 @@ export default defineConfig({
     react(),
     tailwindcss(),
     happinessDataPlugin()
-  ],
-  server: {
-    watch: {
-      ignored: ['**/data/**']
-    }
-  }
+  ]
 });

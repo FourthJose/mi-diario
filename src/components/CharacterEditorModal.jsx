@@ -5,7 +5,7 @@ import ImageCropperModal from './ImageCropperModal';
 import FranchiseLogoPickerModal from './FranchiseLogoPickerModal';
 import { formatEditedDate } from '../utils/dates';
 import { ensureHtml } from '../utils/html';
-import { uploadImage } from '../utils/storage';
+import { uploadImage, ingestImageUrl } from '../utils/storage';
 
 export default function CharacterEditorModal({
   open,
@@ -187,19 +187,21 @@ export default function CharacterEditorModal({
     try {
       let resolvedImage = '';
       if (image?.file) {
-        const uploaded = await uploadImage(image.file);
+        const uploaded = await uploadImage(image.file, { kind: 'photo' });
         resolvedImage = uploaded.url;
       } else if (image?.url) {
-        resolvedImage = image.url;
+        const ingested = await ingestImageUrl(image.url, { kind: 'photo' });
+        resolvedImage = ingested.url;
       }
 
       let resolvedLogo = '';
       if (sourceType === 'image' && sourceLogo) {
         if (sourceLogo.file) {
-          const uploadedLogo = await uploadImage(sourceLogo.file);
+          const uploadedLogo = await uploadImage(sourceLogo.file, { kind: 'logo' });
           resolvedLogo = uploadedLogo.url;
         } else if (sourceLogo.url) {
-          resolvedLogo = sourceLogo.url;
+          const ingestedLogo = await ingestImageUrl(sourceLogo.url, { kind: 'logo' });
+          resolvedLogo = ingestedLogo.url;
         }
       }
 

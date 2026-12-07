@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
 import Header from './components/Header';
 import StatsBar from './components/StatsBar';
 import HappinessChart from './components/HappinessChart';
@@ -14,22 +15,45 @@ import CharacterEditorModal from './components/CharacterEditorModal';
 import CharacterDetailModal from './components/CharacterDetailModal';
 import GoalEditorModal from './components/GoalEditorModal';
 import GoalDetailModal from './components/GoalDetailModal';
+import AccountSettingsModal from './components/AccountSettingsModal';
+import AuthView from './components/AuthView';
+import PendingApprovalView from './components/PendingApprovalView';
+import DeviceLimitView from './components/DeviceLimitView';
 import ConfirmDialog from './components/ConfirmDialog';
 import Toast from './components/Toast';
-import { loadData, saveData } from './utils/storage';
+import { auth } from './utils/firebase';
+import {
+  completeGoogleRedirectIfAny,
+  logoutCurrentDevice,
+  revokeDeviceSession,
+  syncUserProfileAndSession
+} from './utils/authService';
+import { loadData, resetStorageCache, saveData } from './utils/storage';
 import { DEFAULT_EVENT_CATEGORIES, DEFAULT_GOAL_CATEGORIES } from './utils/constants';
 import { compareYearMonth, formatMonthLong, getGoalStatus, normalizeYearMonth } from './utils/dates';
 
+const EMPTY_DATA = {
+  categories: DEFAULT_EVENT_CATEGORIES,
+  goalCategories: DEFAULT_GOAL_CATEGORIES,
+  ratings: [],
+  events: [],
+  goals: [],
+  characters: [],
+  franchiseLogos: []
+};
+
 export default function App() {
-  const [data, setData] = useState({
-    categories: DEFAULT_EVENT_CATEGORIES,
-    goalCategories: DEFAULT_GOAL_CATEGORIES,
-    ratings: [],
-    events: [],
-    goals: [],
-    characters: [],
-    franchiseLogos: []
+  const [authState, setAuthState] = useState({
+    status: 'loading', // 'loading' | 'unauthenticated' | 'pending' | 'device_limit' | 'ready' | 'error'
+    firebaseUser: null,
+    profile: null,
+    deviceId: '',
+    limit: 4,
+    error: ''
   });
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
+
+  const [data, setData] = useState(EMPTY_DATA);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [activeTab, setActiveTab] = useState('grafica');
@@ -99,11 +123,84 @@ export default function App() {
     }
   }, []);
 
+  const refreshAuthSession = useCallback(async (firebaseUser) => {
+    if (!firebaseUser) {
+      resetStorageCache();
+      setData(EMPTY_DATA);
+      setEditMode(false);
+      setAccountModalOpen(false);
+      setAuthState({
+        status: 'unauthenticated',
+        firebaseUser: null,
+        profile: null,
+        deviceId: '',
+        limit: 4,
+        error: ''
+      });
+      return;
+    }
+
+    try {
+      const synced = await syncUserProfileAndSession(firebaseUser);
+      setAuthState({
+        status: synced.status,
+        firebaseUser,
+        profile: synced.profile,
+        deviceId: synced.deviceId,
+        limit: synced.limit || 4,
+        error: ''
+      });
+    } catch (err) {
+      setAuthState({
+        status: 'error',
+        firebaseUser,
+        profile: null,
+        deviceId: '',
+        limit: 4,
+        error: err?.message || 'No se pudo verificar tu cuenta en Firebase.'
+      });
+    }
+  }, []);
+
   useEffect(() => {
-    fetchInitialData();
-  }, [fetchInitialData]);
+    let active = true;
+    completeGoogleRedirectIfAny();
+    const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+      if (!active) return;
+      await refreshAuthSession(fbUser);
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [refreshAuthSession]);
+
+  useEffect(() => {
+    if (authState.status === 'ready') {
+      fetchInitialData();
+    }
+  }, [authState.status, authState.profile?.uid, fetchInitialData]);
+
+  const canEditDiary = Boolean(
+    authState.status === 'ready' &&
+      (authState.profile?.role === 'owner' || authState.profile?.canEditDiary === true)
+  );
+
+  useEffect(() => {
+    if (!canEditDiary && editMode) {
+      setEditMode(false);
+      setEventEditor({ open: false, event: null, defaultDate: null });
+      setRatingEditor({ open: false, rating: null, defaultDate: null });
+      setCharacterEditor({ open: false, character: null });
+      setGoalEditor({ open: false, goal: null });
+      setCategoryModalOpen(false);
+      setGoalCategoryModalOpen(false);
+      setConfirmState({ open: false, kind: null, target: null, busy: false });
+    }
+  }, [canEditDiary, editMode]);
 
   const handleToggleEditMode = () => {
+    if (!canEditDiary) return;
     setEditMode((prev) => {
       const next = !prev;
       if (!next) {
@@ -117,6 +214,30 @@ export default function App() {
       }
       return next;
     });
+  };
+
+  const handleLogout = async () => {
+    const uid = authState.profile?.uid || authState.firebaseUser?.uid;
+    setAccountModalOpen(false);
+    setEditMode(false);
+    setDetailDate(null);
+    setSelectedCharacterId(null);
+    setSelectedGoalId(null);
+    resetStorageCache();
+    setData(EMPTY_DATA);
+    await logoutCurrentDevice(uid);
+  };
+
+  const handleReplaceDevice = async (targetDeviceId) => {
+    if (!authState.profile?.uid) return;
+    const updated = await revokeDeviceSession(authState.profile.uid, targetDeviceId, {
+      alsoRegisterCurrent: true
+    });
+    setAuthState((prev) => ({
+      ...prev,
+      status: 'ready',
+      profile: updated
+    }));
   };
 
   const activeRangeForStats = useMemo(() => {
@@ -158,6 +279,9 @@ export default function App() {
   }, [data.goals, selectedGoalId]);
 
   const persistNextData = async (nextData, successMsg) => {
+    if (!canEditDiary) {
+      throw new Error('No tienes permisos para editar el diario.');
+    }
     const payload = {
       categories: nextData.categories ?? data.categories,
       goalCategories: nextData.goalCategories ?? data.goalCategories,
@@ -510,6 +634,71 @@ export default function App() {
     }
   };
 
+  if (authState.status === 'loading') {
+    return (
+      <div className="tw-sky-bg min-h-screen text-[#333333] flex items-center justify-center p-4">
+        <div className="tw-shell max-w-sm w-full">
+          <div className="tw-card p-8 text-center text-sm font-semibold text-[#556677]">
+            Verificando sesión...
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (authState.status === 'error') {
+    return (
+      <div className="tw-sky-bg min-h-screen text-[#333333] flex items-center justify-center p-4">
+        <div className="tw-shell max-w-md w-full">
+          <div className="tw-card p-6 text-center space-y-3">
+            <p className="text-sm font-bold text-[#9F3A38]">{authState.error}</p>
+            <div className="flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => refreshAuthSession(authState.firebaseUser)}
+                className="tw-btn-primary px-4 py-1.5 text-xs font-bold cursor-pointer"
+              >
+                Reintentar
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="tw-btn-secondary px-4 py-1.5 text-xs font-bold cursor-pointer"
+              >
+                Cerrar sesión
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (authState.status === 'unauthenticated') {
+    return <AuthView />;
+  }
+
+  if (authState.status === 'pending') {
+    return (
+      <PendingApprovalView
+        profile={authState.profile}
+        onRecheckStatus={() => refreshAuthSession(authState.firebaseUser)}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
+  if (authState.status === 'device_limit') {
+    return (
+      <DeviceLimitView
+        profile={authState.profile}
+        limit={authState.limit}
+        onReplaceDevice={handleReplaceDevice}
+        onLogout={handleLogout}
+      />
+    );
+  }
+
   return (
     <div className="tw-sky-bg min-h-screen text-[#333333] flex flex-col">
       <Header
@@ -519,7 +708,10 @@ export default function App() {
         ratingsCount={data.ratings.length}
         charactersCount={data.characters.length}
         goalsCount={data.goals.length}
-        editMode={editMode}
+        editMode={editMode && canEditDiary}
+        canEditDiary={canEditDiary}
+        userProfile={authState.profile}
+        onOpenAccount={() => setAccountModalOpen(true)}
         onToggleEditMode={handleToggleEditMode}
         onNewEvent={() =>
           setEventEditor({ open: true, event: null, defaultDate: null })
@@ -781,6 +973,18 @@ export default function App() {
         onCancel={() =>
           setConfirmState({ open: false, kind: null, target: null, busy: false })
         }
+      />
+
+      <AccountSettingsModal
+        open={accountModalOpen}
+        profile={authState.profile}
+        currentDeviceId={authState.deviceId}
+        onClose={() => setAccountModalOpen(false)}
+        onProfileUpdated={(nextProfile) =>
+          setAuthState((prev) => ({ ...prev, profile: nextProfile }))
+        }
+        onLogout={handleLogout}
+        onShowToast={showToast}
       />
 
       <Toast toast={toast} onDismiss={() => setToast(null)} />

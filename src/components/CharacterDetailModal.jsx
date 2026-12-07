@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { X, Pencil, Trash2, User } from 'lucide-react';
+import { X, Pencil, Trash2, User, Download } from 'lucide-react';
 import { getCharacterRankBadgeClass } from '../utils/constants';
 import { sanitizeHtml, stripHtmlToText, ensureHtml } from '../utils/html';
+import { downloadImageAsPng } from '../utils/imageCompression';
 
 export default function CharacterDetailModal({
   character,
@@ -160,14 +161,25 @@ export default function CharacterDetailModal({
 
       {lightboxOpen && character.image && (
         <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4">
-          <button
-            type="button"
-            onClick={() => setLightboxOpen(false)}
-            className="absolute top-4 right-4 p-2 rounded-[4px] bg-white/15 text-white hover:bg-white/25 transition-colors cursor-pointer"
-            aria-label="Cerrar vista ampliada"
-          >
-            <X size={20} />
-          </button>
+          <div className="absolute top-4 right-4 flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => downloadImageAsPng(character.image, character.name || 'personaje')}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] bg-white/15 text-white hover:bg-white/25 transition-colors text-xs font-bold cursor-pointer"
+              title="Descargar imagen en formato PNG"
+            >
+              <Download size={15} />
+              <span>Descargar PNG</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setLightboxOpen(false)}
+              className="p-2 rounded-[4px] bg-white/15 text-white hover:bg-white/25 transition-colors cursor-pointer"
+              aria-label="Cerrar vista ampliada"
+            >
+              <X size={20} />
+            </button>
+          </div>
 
           <div className="max-w-4xl max-h-[88vh] flex flex-col items-center gap-2.5">
             <img

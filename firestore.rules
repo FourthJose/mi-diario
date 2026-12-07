@@ -1,0 +1,217 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwnerEmail() {
+      return isSignedIn()
+        && request.auth.token.email == 'josedavidcuartasyepes@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function hasUserDoc() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function myUser() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isOwner() {
+      return isOwnerEmail() || (hasUserDoc() && myUser().role == 'owner');
+    }
+
+    function isApproved() {
+      return isOwner() || (hasUserDoc() && myUser().approved == true);
+    }
+
+    function isAdmin() {
+      return hasUserDoc() && myUser().approved == true && myUser().role == 'admin';
+    }
+
+    function isAdminOrOwner() {
+      return isOwner() || isAdmin();
+    }
+
+    function canEditDiary() {
+      return isOwner() || (isApproved() && myUser().canEditDiary == true);
+    }
+
+    function canDelegateEditDiary() {
+      return isOwner() || (isAdmin() && myUser().canEditDiary == true && myUser().canGrantEditDiary == true);
+    }
+
+    // Colecciones del diario: solo lectura si está aprobado, solo escritura si puede editar el diario
+    match /ratings/{docId} {
+      allow read: if isApproved();
+      allow write: if canEditDiary();
+    }
+    match /events/{docId} {
+      allow read: if isApproved();
+      allow write: if canEditDiary();
+    }
+    match /characters/{docId} {
+      allow read: if isApproved();
+      allow write: if canEditDiary();
+    }
+    match /goals/{docId} {
+      allow read: if isApproved();
+      allow write: if canEditDiary();
+    }
+    match /eventCategories/{docId} {
+      allow read: if isApproved();
+      allow write: if canEditDiary();
+    }
+    match /goalCategories/{docId} {
+      allow read: if isApproved();
+      allow write: if canEditDiary();
+    }
+    match /characterFranchises/{docId} {
+      allow read: if isApproved();
+      allow write: if canEditDiary();
+    }
+    match /media/{docId} {
+      allow read: if isApproved();
+      allow write: if canEditDiary();
+    }
+
+    // Índice de exclusividad de nombres de usuario
+    match /usernames/{usernameLower} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && (
+        isOwner() ||
+        (!exists(/databases/$(database)/documents/usernames/$(usernameLower))
+          && request.resource.data.uid == request.auth.uid)
+      );
+      allow update: if isOwner();
+      allow delete: if isOwner()
+        || (isSignedIn() && resource.data.uid == request.auth.uid)
+        || (isAdmin()
+            && exists(/databases/$(database)/documents/users/$(resource.data.uid))
+            && get(/databases/$(database)/documents/users/$(resource.data.uid)).data.approved == false
+            && get(/databases/$(database)/documents/users/$(resource.data.uid)).data.role == 'user');
+    }
+
+    // Perfiles de usuarios, permisos, jerarquía y sesiones por dispositivo
+    match /users/{uid} {
+      allow read: if isSignedIn() && (request.auth.uid == uid || isAdminOrOwner());
+
+      allow create: if isSignedIn() && request.auth.uid == uid && (
+        (
+          isOwnerEmail()
+          && request.resource.data.uid == uid
+          && request.resource.data.role == 'owner'
+          && request.resource.data.hierarchy == 0
+          && request.resource.data.approved == true
+          && request.resource.data.canEditDiary == true
+          && request.resource.data.canGrantEditDiary == true
+        ) || (
+          request.resource.data.uid == uid
+          && request.resource.data.role == 'user'
+          && request.resource.data.hierarchy == null
+          && request.resource.data.approved == false
+          && request.resource.data.canEditDiary == false
+          && request.resource.data.canGrantEditDiary == false
+          && request.resource.data.activeSessions is list
+          && request.resource.data.activeSessions.size() <= 1
+        )
+      );
+
+      allow update: if isSignedIn() && (
+        // 1. El Owner puede gestionar cualquier perfil (manteniendo intacta su propia cuenta owner)
+        (
+          isOwner()
+          && (
+            uid != request.auth.uid || (
+              request.resource.data.role == 'owner'
+              && request.resource.data.hierarchy == 0
+              && request.resource.data.approved == true
+              && request.resource.data.canEditDiary == true
+              && request.resource.data.canGrantEditDiary == true
+            )
+          )
+        )
+        ||
+        // 2. Auto-edición del propio perfil (solo username, photoUrl, activeSessions, updatedAt)
+        (
+          request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['username', 'usernameLower', 'lastUsernameChangeAt', 'photoUrl', 'activeSessions', 'updatedAt'])
+          && request.resource.data.uid == resource.data.uid
+          && request.resource.data.email == resource.data.email
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.hierarchy == resource.data.hierarchy
+          && request.resource.data.approved == resource.data.approved
+          && request.resource.data.canEditDiary == resource.data.canEditDiary
+          && request.resource.data.canGrantEditDiary == resource.data.canGrantEditDiary
+          && (
+            (
+              request.resource.data.username == resource.data.username
+              && request.resource.data.usernameLower == resource.data.usernameLower
+              && request.resource.data.lastUsernameChangeAt == resource.data.lastUsernameChangeAt
+            )
+            || (
+              resource.data.approved == true
+              && (
+                resource.data.role == 'admin'
+                || resource.data.lastUsernameChangeAt == null
+                || (request.time.toMillis() - resource.data.lastUsernameChangeAt >= 1296000000)
+              )
+            )
+          )
+          && (
+            request.resource.data.activeSessions == resource.data.activeSessions
+            || (
+              resource.data.approved == true
+              && request.resource.data.activeSessions is list
+              && request.resource.data.activeSessions.size() <= (resource.data.role == 'admin' ? 5 : 4)
+            )
+          )
+        )
+        ||
+        // 3. Un Admin gestionando a un usuario normal (aprobar / revocar / delegar canEditDiary si tiene ambas flags)
+        (
+          isAdmin()
+          && uid != request.auth.uid
+          && resource.data.role == 'user'
+          && request.resource.data.role == 'user'
+          && request.resource.data.hierarchy == null
+          && request.resource.data.canGrantEditDiary == false
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['approved', 'canEditDiary', 'activeSessions', 'updatedAt'])
+          && (
+            request.resource.data.canEditDiary == resource.data.canEditDiary
+            || request.resource.data.canEditDiary == false
+            || canDelegateEditDiary()
+          )
+        )
+        ||
+        // 4. Un Admin gestionando a otro Admin estrictamente inferior en jerarquía
+        (
+          isAdmin()
+          && uid != request.auth.uid
+          && resource.data.role == 'admin'
+          && resource.data.hierarchy is int
+          && resource.data.hierarchy > myUser().hierarchy
+          && request.resource.data.role == 'admin'
+          && request.resource.data.hierarchy is int
+          && request.resource.data.hierarchy > myUser().hierarchy
+          && request.resource.data.canGrantEditDiary == resource.data.canGrantEditDiary
+          && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['hierarchy', 'canEditDiary', 'updatedAt'])
+          && (
+            request.resource.data.canEditDiary == resource.data.canEditDiary
+            || canDelegateEditDiary()
+          )
+        )
+      );
+
+      allow delete: if isAdminOrOwner()
+        && resource.data.role == 'user'
+        && resource.data.approved == false;
+    }
+  }
+}

@@ -12,7 +12,7 @@ import {
   normalizeYearMonth
 } from '../utils/dates';
 import { ensureHtml } from '../utils/html';
-import { uploadImage } from '../utils/storage';
+import { uploadImage, ingestImageUrl } from '../utils/storage';
 
 export default function EventEditorModal({
   open,
@@ -233,16 +233,17 @@ export default function EventEditorModal({
       const resolvedImages = [];
       for (const img of images) {
         if (img.file) {
-          const uploaded = await uploadImage(img.file);
+          const uploaded = await uploadImage(img.file, { kind: 'event' });
           resolvedImages.push({
             id: img.id,
             url: uploaded.url,
             caption: img.caption.trim()
           });
-        } else {
+        } else if (img.url) {
+          const ingested = await ingestImageUrl(img.url, { kind: 'event' });
           resolvedImages.push({
             id: img.id,
-            url: img.url,
+            url: ingested.url,
             caption: img.caption.trim()
           });
         }
