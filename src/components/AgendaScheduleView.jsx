@@ -315,26 +315,21 @@ export default function AgendaScheduleView({
           displayedSchedule ? (
             <>
               {displayedUpcomingMeta && (
-                <div className="px-4 sm:px-5 py-2.5 bg-[#FFF8DF] border-b border-[#E5CE82] flex flex-wrap items-center justify-between gap-2 text-xs text-[#7A5908]">
-                  <div className="flex items-start sm:items-center gap-2 min-w-0">
-                    <CalendarClock size={15} className="shrink-0 text-[#B07D12] mt-0.5 sm:mt-0" />
-                    <span>
-                      <strong>
-                        {hasActiveToday
-                          ? 'Este horario aún no está en curso.'
-                          : 'Actualmente no hay ningún horario en curso.'}
-                      </strong>{' '}
+                <div className="px-4 sm:px-5 py-2.5 bg-[#FFF8DF] border-b border-[#E5CE82] flex items-start sm:items-center gap-2 text-xs text-[#7A5908]">
+                  <CalendarClock size={15} className="shrink-0 text-[#B07D12] mt-0.5 sm:mt-0" />
+                  <span>
+                    <strong>
                       {hasActiveToday
-                        ? 'Próximo a iniciar '
-                        : 'Este horario iniciará '}
-                      {displayedUpcomingMeta.daysUntilStart === 1
-                        ? 'mañana'
-                        : `en ${displayedUpcomingMeta.daysUntilStart} días`}{' '}
-                      ({formatFullDateSpanish(displayedUpcomingMeta.startDate)}).
-                    </span>
-                  </div>
-                  <span className="px-2 py-0.5 rounded-[3px] border border-[#DFC066] bg-[#FFF1BF] text-[10px] font-bold text-[#7A5908] uppercase tracking-wider shrink-0">
-                    Próximo a comenzar
+                        ? 'Este horario aún no está en curso.'
+                        : 'Actualmente no hay ningún horario en curso.'}
+                    </strong>{' '}
+                    {hasActiveToday
+                      ? 'Próximo a iniciar '
+                      : 'Este horario iniciará '}
+                    {displayedUpcomingMeta.daysUntilStart === 1
+                      ? 'mañana'
+                      : `en ${displayedUpcomingMeta.daysUntilStart} días`}{' '}
+                    ({formatFullDateSpanish(displayedUpcomingMeta.startDate)}).
                   </span>
                 </div>
               )}
