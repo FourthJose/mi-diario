@@ -7,7 +7,9 @@ import {
   getActiveSchedulesForDate,
   getTodayIso,
   getUpcomingSchedulesCluster,
+  hasScheduleVariants,
   resolveScheduleRange,
+  resolveScheduleVariant,
   sortSchedulesByEndDate
 } from './agenda';
 
@@ -52,6 +54,23 @@ export function buildWidgetSchedulesPayload({
 
   const allowedSchedules = isPrivileged ? sortedSchedules : viewSchedules;
 
+  const serializeBlocks = (sch, variantId = null) =>
+    expandScheduleBlocks(sch, { variantId, includeAllAlternating: true }).map((blk) => ({
+      dayOfWeek: blk.dayOfWeek,
+      startMin: blk.startMin,
+      endMin: blk.endMin,
+      title: blk.title,
+      subtitle: formatBlockSubtitle(blk),
+      room: blk.room || '',
+      group: blk.group || '',
+      color: blk.color || '#0084B4',
+      altMode: blk.alternation?.mode || '',
+      altSide: blk.alternation?.side || '',
+      altWeeks: Array.isArray(blk.alternation?.overrideWeeks)
+        ? blk.alternation.overrideWeeks
+        : []
+    }));
+
   const serialized = allowedSchedules.map((sch) => {
     const { startDate, endDate } = resolveScheduleRange(sch, weekStartDay);
     let status = 'past';
@@ -66,16 +85,17 @@ export function buildWidgetSchedulesPayload({
       }
     }
 
-    const blocks = expandScheduleBlocks(sch).map((blk) => ({
-      dayOfWeek: blk.dayOfWeek,
-      startMin: blk.startMin,
-      endMin: blk.endMin,
-      title: blk.title,
-      subtitle: formatBlockSubtitle(blk),
-      room: blk.room || '',
-      group: blk.group || '',
-      color: blk.color || '#0084B4'
-    }));
+    const hasVars = hasScheduleVariants(sch);
+    const resolvedVar = resolveScheduleVariant(sch);
+    const variants = hasVars
+      ? sch.variants.map((v) => ({
+          id: String(v.id),
+          name: String(v.name || 'Variante').trim() || 'Variante',
+          blocks: serializeBlocks(sch, v.id)
+        }))
+      : [];
+
+    const blocks = serializeBlocks(sch, resolvedVar.variantId || null);
 
     return {
       id: String(sch.id),
@@ -85,6 +105,8 @@ export function buildWidgetSchedulesPayload({
       endDate: endDate || '',
       status,
       daysUntilStart,
+      activeVariantId: resolvedVar.variantId || '',
+      variants,
       blocks
     };
   });

@@ -13,13 +13,22 @@ import {
   Download,
   ChevronUp,
   ChevronDown,
-  CalendarClock
+  ChevronLeft,
+  ChevronRight,
+  CalendarClock,
+  ArrowLeftRight,
+  CalendarRange,
+  Layers,
+  GitBranch,
+  Check
 } from 'lucide-react';
 import { isLightColor } from '../utils/constants';
 import {
+  MAX_SCHEDULE_VARIANTS,
   computeAutoFitTimeRange,
   computeOverlapLayout,
   expandScheduleBlocks,
+  formatAlternationSummary,
   formatBlockSubtitle,
   formatEventRecurrenceSummary,
   formatEventTimeLabel,
@@ -27,10 +36,15 @@ import {
   formatMinutesTo12h,
   formatScheduleRangeLabel,
   getActiveSchedulesForDate,
+  getDefaultWeekNumberForSchedule,
   getOrderedWeekdays,
+  getSchedulePeriodWeeks,
   getTodayIso,
   getUpcomingSchedulesCluster,
+  hasScheduleVariants,
   resolveScheduleRange,
+  resolveScheduleVariant,
+  scheduleHasWeekDependentSlots,
   sortSchedulesByEndDate
 } from '../utils/agenda';
 import { exportScheduleToPng } from '../utils/scheduleExport';
@@ -40,10 +54,16 @@ export default function AgendaScheduleView({
   agendaEvents = [],
   editMode = false,
   weekStartDay = 0,
+  selectedVariantBySchedule = {},
+  onSelectVariant,
   onOpenCalendarMode,
   onAddSchedulePeriod,
   onEditSchedulePeriod,
   onDeleteSchedulePeriod,
+  onAddVariant,
+  onRenameVariant,
+  onDeleteVariant,
+  onSetDefaultVariant,
   onAddBlock,
   onEditBlock,
   onViewBlockDetail,
@@ -127,9 +147,52 @@ export default function AgendaScheduleView({
     return upcomingCluster.find((u) => u.schedule.id === displayedSchedule.id) || null;
   }, [editMode, upcomingCluster, displayedSchedule]);
 
+  const variantInfo = useMemo(
+    () =>
+      resolveScheduleVariant(
+        displayedSchedule,
+        displayedSchedule ? selectedVariantBySchedule[displayedSchedule.id] : null
+      ),
+    [displayedSchedule, selectedVariantBySchedule]
+  );
+
+  const periodWeeks = useMemo(
+    () => getSchedulePeriodWeeks(displayedSchedule, weekStartDay),
+    [displayedSchedule, weekStartDay]
+  );
+
+  const defaultWeekNumber = useMemo(
+    () => getDefaultWeekNumberForSchedule(displayedSchedule, todayIso, weekStartDay),
+    [displayedSchedule, todayIso, weekStartDay]
+  );
+
+  const [selectedWeekNumber, setSelectedWeekNumber] = useState(defaultWeekNumber);
+
+  useEffect(() => {
+    setSelectedWeekNumber(defaultWeekNumber);
+  }, [displayedSchedule?.id, variantInfo.variantId, defaultWeekNumber]);
+
+  const hasWeekDependent = useMemo(
+    () => scheduleHasWeekDependentSlots(displayedSchedule, variantInfo.variantId),
+    [displayedSchedule, variantInfo.variantId]
+  );
+
+  const activeWeekObj = useMemo(() => {
+    if (periodWeeks.length === 0) return null;
+    return (
+      periodWeeks.find((w) => w.weekNumber === selectedWeekNumber) ||
+      periodWeeks[0]
+    );
+  }, [periodWeeks, selectedWeekNumber]);
+
   const displayedBlocks = useMemo(
-    () => expandScheduleBlocks(displayedSchedule),
-    [displayedSchedule]
+    () =>
+      expandScheduleBlocks(displayedSchedule, {
+        variantId: variantInfo.variantId || null,
+        weekNumber: selectedWeekNumber,
+        weekStartDay
+      }),
+    [displayedSchedule, variantInfo.variantId, selectedWeekNumber, weekStartDay]
   );
 
   const autoRange = useMemo(
@@ -234,7 +297,11 @@ export default function AgendaScheduleView({
     if (!displayedSchedule || exportingPng) return;
     setExportingPng(true);
     try {
-      const res = await exportScheduleToPng(displayedSchedule, { weekStartDay });
+      const res = await exportScheduleToPng(displayedSchedule, {
+        weekStartDay,
+        variantId: variantInfo.variantId || null,
+        weekNumber: selectedWeekNumber
+      });
       if (!res?.exported) {
         onShowToast?.('Este horario no tiene días con bloques para exportar.', 'error');
       } else {
@@ -334,38 +401,73 @@ export default function AgendaScheduleView({
                 </div>
               )}
 
-              <div className="tw-subbar px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-[#222222]">
-                    {displayedSchedule.name}
-                  </p>
-                  <p className="text-xs text-[#556677] mt-0.5">
-                    {formatScheduleRangeLabel(displayedSchedule)}
-                  </p>
+              <div className="tw-subbar px-4 sm:px-5 py-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-bold text-[#222222]">
+                        {displayedSchedule.name}
+                      </p>
+                      {variantInfo.hasVariants && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] border border-[#9ACCE3] bg-[#E8F4FA] text-[10px] font-bold text-[#05638F]">
+                          <GitBranch size={10} />
+                          <span>{variantInfo.variantName}</span>
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-[#556677] mt-0.5">
+                      {formatScheduleRangeLabel(displayedSchedule)}
+                    </p>
+                  </div>
+                  {viewSchedules.length > 1 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {viewSchedules.map((sch) => {
+                        const isUpcomingItem = upcomingCluster.some(
+                          (u) => u.schedule.id === sch.id
+                        );
+                        return (
+                          <button
+                            key={sch.id}
+                            type="button"
+                            onClick={() => setSelectedScheduleId(sch.id)}
+                            title={`${formatScheduleRangeLabel(sch)}${isUpcomingItem ? ' (Próximo a comenzar)' : ' (En curso)'}`}
+                            className={`px-2 py-1 rounded-[3px] text-[11px] font-bold border cursor-pointer ${
+                              sch.id === displayedSchedule.id
+                                ? 'bg-[#0084B4] text-white border-[#0573B0]'
+                                : 'tw-btn-secondary'
+                            }`}
+                          >
+                            {hasActiveToday && upcomingCluster.length > 0 && !isUpcomingItem
+                              ? '● '
+                              : ''}
+                            {sch.name}
+                            {hasActiveToday && isUpcomingItem ? ' (próx.)' : ''}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
-                {viewSchedules.length > 1 && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {viewSchedules.map((sch) => {
-                      const isUpcomingItem = upcomingCluster.some(
-                        (u) => u.schedule.id === sch.id
-                      );
+
+                {variantInfo.hasVariants && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#D8E6EE]">
+                    <span className="text-[11px] font-bold text-[#667788] mr-1">
+                      Variantes:
+                    </span>
+                    {displayedSchedule.variants.map((v) => {
+                      const activeVar = v.id === variantInfo.variantId;
                       return (
                         <button
-                          key={sch.id}
+                          key={v.id}
                           type="button"
-                          onClick={() => setSelectedScheduleId(sch.id)}
-                          title={`${formatScheduleRangeLabel(sch)}${isUpcomingItem ? ' (Próximo a comenzar)' : ' (En curso)'}`}
-                          className={`px-2 py-1 rounded-[3px] text-[11px] font-bold border cursor-pointer ${
-                            sch.id === displayedSchedule.id
+                          onClick={() => onSelectVariant?.(displayedSchedule.id, v.id)}
+                          className={`px-2 py-0.5 rounded-[3px] text-[11px] font-bold border cursor-pointer ${
+                            activeVar
                               ? 'bg-[#0084B4] text-white border-[#0573B0]'
                               : 'tw-btn-secondary'
                           }`}
                         >
-                          {hasActiveToday && upcomingCluster.length > 0 && !isUpcomingItem
-                            ? '● '
-                            : ''}
-                          {sch.name}
-                          {hasActiveToday && isUpcomingItem ? ' (próx.)' : ''}
+                          {v.name}
                         </button>
                       );
                     })}
@@ -432,44 +534,143 @@ export default function AgendaScheduleView({
             </div>
 
             {displayedSchedule && (
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#D8E6EE]">
-                <p className="text-xs text-[#445566]">
-                  <strong className="text-[#222222]">{displayedSchedule.name}</strong> ·{' '}
-                  {formatScheduleRangeLabel(displayedSchedule)}
-                </p>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => onEditSchedulePeriod(displayedSchedule)}
-                    className="tw-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
-                  >
-                    <Pencil size={11} />
-                    <span>Editar periodo</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onAddBlock(
-                        displayedSchedule,
-                        orderedDays[0]?.dayOfWeek ?? 0,
-                        visibleRange.startMin + 60
-                      )
-                    }
-                    className="tw-btn-primary inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
-                  >
-                    <Plus size={12} />
-                    <span>Nueva asignatura</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteSchedulePeriod(displayedSchedule)}
-                    className="tw-btn-danger inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
-                    title="Eliminar periodo completo"
-                  >
-                    <Trash2 size={11} />
-                    <span>Eliminar</span>
-                  </button>
+              <div className="space-y-2 pt-2 border-t border-[#D8E6EE]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-[#445566]">
+                    <strong className="text-[#222222]">{displayedSchedule.name}</strong>
+                    {variantInfo.hasVariants ? (
+                      <>
+                        {' '}
+                        ·{' '}
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-[3px] border border-[#9ACCE3] bg-[#E8F4FA] text-[10px] font-bold text-[#05638F]">
+                          <GitBranch size={10} />
+                          <span>{variantInfo.variantName}</span>
+                        </span>
+                      </>
+                    ) : null}{' '}
+                    · {formatScheduleRangeLabel(displayedSchedule)}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(displayedSchedule.variants?.length || 0) < MAX_SCHEDULE_VARIANTS && (
+                      <button
+                        type="button"
+                        onClick={() => onAddVariant?.(displayedSchedule, variantInfo.variantId)}
+                        className="tw-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+                        title={`Crear variante de horario (${variantInfo.hasVariants ? displayedSchedule.variants.length : 1}/${MAX_SCHEDULE_VARIANTS})`}
+                      >
+                        <GitBranch size={11} />
+                        <span>+ Variante</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onEditSchedulePeriod(displayedSchedule)}
+                      className="tw-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+                    >
+                      <Pencil size={11} />
+                      <span>Editar periodo</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onAddBlock(
+                          displayedSchedule,
+                          orderedDays[0]?.dayOfWeek ?? 0,
+                          visibleRange.startMin + 60,
+                          variantInfo.variantId
+                        )
+                      }
+                      className="tw-btn-primary inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+                    >
+                      <Plus size={12} />
+                      <span>Nueva asignatura</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteSchedulePeriod(displayedSchedule)}
+                      className="tw-btn-danger inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+                      title="Eliminar periodo completo"
+                    >
+                      <Trash2 size={11} />
+                      <span>Eliminar</span>
+                    </button>
+                  </div>
                 </div>
+
+                {hasScheduleVariants(displayedSchedule) && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E2ECF2]">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-[#667788] mr-1">
+                        Variantes ({displayedSchedule.variants.length}/{MAX_SCHEDULE_VARIANTS}):
+                      </span>
+                      {displayedSchedule.variants.map((v) => {
+                        const isSel = v.id === variantInfo.variantId;
+                        const isDefault = v.id === displayedSchedule.activeVariantId;
+                        return (
+                          <button
+                            key={v.id}
+                            type="button"
+                            onClick={() => onSelectVariant?.(displayedSchedule.id, v.id)}
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-[3px] text-[11px] font-bold border cursor-pointer ${
+                              isSel
+                                ? 'bg-[#0084B4] text-white border-[#0573B0]'
+                                : 'tw-btn-secondary'
+                            }`}
+                            title={
+                              isDefault
+                                ? `${v.name} (Predeterminada en modo vista)`
+                                : v.name
+                            }
+                          >
+                            {isDefault && <Check size={10} />}
+                            <span>{v.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {variantInfo.variant && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onRenameVariant?.(displayedSchedule, variantInfo.variant)
+                          }
+                          className="tw-btn-secondary inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold cursor-pointer"
+                        >
+                          <Pencil size={10} />
+                          <span>Renombrar</span>
+                        </button>
+                        {variantInfo.variant.id !== displayedSchedule.activeVariantId && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onSetDefaultVariant?.(
+                                displayedSchedule,
+                                variantInfo.variant.id
+                              )
+                            }
+                            className="tw-btn-secondary inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold cursor-pointer"
+                            title="Usar esta variante por defecto al abrir el horario"
+                          >
+                            <Check size={10} />
+                            <span>Predeterminada</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onDeleteVariant?.(displayedSchedule, variantInfo.variant.id)
+                          }
+                          className="tw-btn-danger inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-bold cursor-pointer"
+                        >
+                          <Trash2 size={10} />
+                          <span>Quitar variante</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -479,13 +680,57 @@ export default function AgendaScheduleView({
         {displayedSchedule ? (
           <div className="p-3 sm:p-4 bg-white space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#667788]">
-              <span>
-                Rango visible:{' '}
-                <strong className="text-[#222222]">
-                  {formatMinutesTo12h(visibleRange.startMin)} – {formatMinutesTo12h(visibleRange.endMin)}
-                </strong>{' '}
-                (rueda para zoom · Shift + rueda para desplazar)
-              </span>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span>
+                  Rango visible:{' '}
+                  <strong className="text-[#222222]">
+                    {formatMinutesTo12h(visibleRange.startMin)} – {formatMinutesTo12h(visibleRange.endMin)}
+                  </strong>{' '}
+                  (rueda para zoom · Shift + rueda para desplazar)
+                </span>
+
+                {hasWeekDependent && activeWeekObj && periodWeeks.length > 1 && (
+                  <div className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-[4px] border border-[#C6D9E3] bg-[#F5FAFD] text-[11px] text-[#222222]">
+                    <button
+                      type="button"
+                      disabled={activeWeekObj.weekNumber <= 1}
+                      onClick={() => setSelectedWeekNumber((w) => Math.max(1, w - 1))}
+                      className="p-0.5 rounded hover:bg-white disabled:opacity-35 cursor-pointer"
+                      title="Semana anterior del periodo"
+                      aria-label="Semana anterior"
+                    >
+                      <ChevronLeft size={12} />
+                    </button>
+                    <span className="font-bold px-1">
+                      Sem {activeWeekObj.weekNumber}/{periodWeeks.length}
+                      <span className="font-normal text-[#556677] ml-1">
+                        ({activeWeekObj.shortRangeLabel})
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      disabled={activeWeekObj.weekNumber >= periodWeeks.length}
+                      onClick={() =>
+                        setSelectedWeekNumber((w) => Math.min(periodWeeks.length, w + 1))
+                      }
+                      className="p-0.5 rounded hover:bg-white disabled:opacity-35 cursor-pointer"
+                      title="Semana siguiente del periodo"
+                      aria-label="Semana siguiente"
+                    >
+                      <ChevronRight size={12} />
+                    </button>
+                    {selectedWeekNumber !== defaultWeekNumber && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedWeekNumber(defaultWeekNumber)}
+                        className="ml-1 px-1.5 py-0.2 rounded-[3px] bg-white border border-[#B8C4CC] text-[10px] font-bold text-[#0084B4] cursor-pointer"
+                      >
+                        Actual
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
               <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
@@ -607,7 +852,12 @@ export default function AgendaScheduleView({
                               key={slotMin}
                               onClick={() => {
                                 if (editMode) {
-                                  onAddBlock(displayedSchedule, day.dayOfWeek, slotMin);
+                                  onAddBlock(
+                                    displayedSchedule,
+                                    day.dayOfWeek,
+                                    slotMin,
+                                    variantInfo.variantId
+                                  );
                                 }
                               }}
                               style={{
@@ -640,6 +890,10 @@ export default function AgendaScheduleView({
                             const bg = blk.color || '#0084B4';
                             const light = isLightColor(bg);
                             const subtitle = formatBlockSubtitle(blk);
+                            const isVariable = Boolean(blk.alternation);
+                            const altSummary = isVariable
+                              ? formatAlternationSummary(blk.alternation)
+                              : '';
 
                             return (
                               <button
@@ -648,9 +902,13 @@ export default function AgendaScheduleView({
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   if (editMode) {
-                                    onEditBlock(displayedSchedule, blk);
+                                    onEditBlock(displayedSchedule, blk, variantInfo.variantId);
                                   } else {
-                                    onViewBlockDetail(blk, displayedSchedule);
+                                    onViewBlockDetail(
+                                      blk,
+                                      displayedSchedule,
+                                      variantInfo.hasVariants ? variantInfo.variantName : ''
+                                    );
                                   }
                                 }}
                                 style={{
@@ -662,12 +920,27 @@ export default function AgendaScheduleView({
                                   backgroundColor: bg,
                                   color: light ? '#1F2428' : '#FFFFFF'
                                 }}
-                                title={`${blk.title}${subtitle ? ` · ${subtitle}` : ''} (${formatMinutesTo12h(blk.startMin)} – ${formatMinutesTo12h(blk.endMin)})`}
-                                className="absolute z-10 rounded-[4px] border border-black/20 px-1.5 py-0.5 text-left overflow-hidden flex flex-col justify-start shadow-[0_1px_2px_rgba(0,0,0,0.12),inset_0_1px_0_rgba(255,255,255,0.28)] hover:brightness-95 transition-all cursor-pointer"
+                                title={`${blk.title}${subtitle ? ` · ${subtitle}` : ''} (${formatMinutesTo12h(blk.startMin)} – ${formatMinutesTo12h(blk.endMin)})${altSummary ? ` · ${altSummary}` : ''}`}
+                                className={`absolute z-10 rounded-[4px] border ${
+                                  isVariable ? 'border-dashed border-black/35' : 'border-black/20'
+                                } px-1.5 py-0.5 text-left overflow-hidden flex flex-col justify-start shadow-[0_1px_2px_rgba(0,0,0,0.12),inset_0_1px_0_rgba(255,255,255,0.28)] hover:brightness-95 transition-all cursor-pointer`}
                               >
-                                <span className="text-[11px] font-bold leading-tight truncate">
-                                  {blk.title}
-                                </span>
+                                <div className="flex items-start justify-between gap-1 w-full min-w-0">
+                                  <span className="text-[11px] font-bold leading-tight truncate min-w-0">
+                                    {blk.title}
+                                  </span>
+                                  {isVariable && (
+                                    <span className="shrink-0 opacity-75 pt-0.5">
+                                      {blk.alternation.mode === 'specific_weeks' ? (
+                                        <CalendarRange size={9.5} />
+                                      ) : blk.alternation.mode === 'overlap' ? (
+                                        <Layers size={9.5} />
+                                      ) : (
+                                        <ArrowLeftRight size={9.5} />
+                                      )}
+                                    </span>
+                                  )}
+                                </div>
                                 {approxHeightPx >= 30 && subtitle && (
                                   <span className="text-[10px] opacity-90 leading-tight truncate mt-0.5">
                                     {subtitle}

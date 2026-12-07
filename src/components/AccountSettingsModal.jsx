@@ -81,22 +81,26 @@ function AvatarThumb({ profile, size = 'md' }) {
 function RoleBadge({ user }) {
   if (user.role === 'owner') {
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] text-[10px] font-bold border bg-[#FFF4CC] border-[#E0B84C] text-[#7A5200]">
-        <Crown size={11} />
+      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#8A5E00]">
+        <Crown size={11} className="shrink-0" />
         <span>Owner · #0</span>
       </span>
     );
   }
   if (user.role === 'admin') {
     return (
-      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] text-[10px] font-bold border bg-[#E8F4FA] border-[#9EC8DE] text-[#056DA1]">
-        <Shield size={11} />
+      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#056DA1]">
+        <Shield size={11} className="shrink-0" />
         <span>Admin · #{user.hierarchy ?? '?'}</span>
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center px-2 py-0.5 rounded-[3px] text-[10px] font-bold border bg-[#F4F7F9] border-[#CBD7DF] text-[#556677]">
+    <span
+      className={`text-[11px] font-semibold ${
+        user.approved ? 'text-[#556677]' : 'text-[#9A6B10]'
+      }`}
+    >
       {user.approved ? 'Usuario' : 'Pendiente'}
     </span>
   );
@@ -471,16 +475,19 @@ export default function AccountSettingsModal({
 
   return (
     <>
-      <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3 sm:p-5">
-        <div className="tw-modal max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden">
-          <div className="tw-modal-header px-5 py-3.5 flex items-center justify-between gap-3 shrink-0">
-            <div className="flex items-center gap-3 min-w-0">
+      <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-2 sm:p-5">
+        <div className="tw-modal max-w-3xl w-full max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden">
+          <div className="tw-modal-header px-3.5 sm:px-5 py-3 sm:py-3.5 flex items-center justify-between gap-2.5 shrink-0">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
               <AvatarThumb profile={profile} size="sm" />
               <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="tw-emboss text-[16px] font-bold text-[#222222] truncate">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <h2 className="tw-emboss text-[15px] sm:text-[16px] font-bold text-[#222222] truncate">
                     @{profile.username}
                   </h2>
+                  <span className="text-[#B8C6CE] text-xs select-none" aria-hidden="true">
+                    ·
+                  </span>
                   <RoleBadge user={profile} />
                 </div>
                 <p className="text-[11px] text-[#667788] truncate">{profile.email}</p>
@@ -489,19 +496,19 @@ export default function AccountSettingsModal({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-[4px] border border-transparent text-[#666666] hover:text-[#222222] hover:border-[#B6C9D4] hover:bg-white/70 transition-colors cursor-pointer"
+              className="p-1.5 rounded-[4px] border border-transparent text-[#666666] hover:text-[#222222] hover:border-[#B6C9D4] hover:bg-white/70 transition-colors cursor-pointer shrink-0"
               aria-label="Cerrar"
             >
               <X size={18} />
             </button>
           </div>
 
-          <div className="tw-subbar px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
-            <div className="tw-segmented">
+          <div className="tw-subbar px-3.5 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="tw-segmented max-w-full overflow-x-auto">
               <button
                 type="button"
                 onClick={() => handleSelectTab('account')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 text-xs font-bold whitespace-nowrap cursor-pointer ${
                   activeTab === 'account' ? 'tw-seg-btn-active' : 'tw-seg-btn'
                 }`}
               >
@@ -514,15 +521,15 @@ export default function AccountSettingsModal({
                   <button
                     type="button"
                     onClick={() => handleSelectTab('approvals')}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold border-l border-[#B8C4CC] cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 text-xs font-bold border-l border-[#B8C4CC] whitespace-nowrap cursor-pointer ${
                       activeTab === 'approvals' ? 'tw-seg-btn-active' : 'tw-seg-btn'
                     }`}
                   >
                     <Users size={13} />
                     <span>Autorizaciones</span>
                     {usersLoaded && pendingUsers.length > 0 && (
-                      <span className="px-1.5 py-0.2 rounded-full bg-[#CA3731] text-white text-[10px] leading-tight">
-                        {pendingUsers.length}
+                      <span className="text-[10px] font-bold text-[#CA3731] tabular-nums">
+                        ({pendingUsers.length})
                       </span>
                     )}
                   </button>
@@ -530,7 +537,7 @@ export default function AccountSettingsModal({
                   <button
                     type="button"
                     onClick={() => handleSelectTab('admins')}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold border-l border-[#B8C4CC] cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 text-xs font-bold border-l border-[#B8C4CC] whitespace-nowrap cursor-pointer ${
                       activeTab === 'admins' ? 'tw-seg-btn-active' : 'tw-seg-btn'
                     }`}
                   >
@@ -554,7 +561,7 @@ export default function AccountSettingsModal({
             )}
           </div>
 
-          <div className="flex-1 overflow-y-auto p-5 space-y-5 bg-white">
+          <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-4 sm:space-y-5 bg-white">
             {error && (
               <div className="p-3 rounded-[4px] bg-[#FDF2F2] border border-[#E0B4B4] text-xs font-bold text-[#9F3A38]">
                 {error}
@@ -627,19 +634,21 @@ export default function AccountSettingsModal({
                 {/* Nombre de usuario exclusivo */}
                 <form
                   onSubmit={handleSaveUsername}
-                  className="rounded-[5px] border border-[#D5E2E9] bg-white p-4 space-y-2.5"
+                  className="rounded-[5px] border border-[#D5E2E9] bg-white p-3.5 sm:p-4 space-y-2.5"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
                     <label className="text-xs font-bold text-[#222222]">
                       Nombre de usuario exclusivo
                     </label>
                     {isOwner ? (
-                      <span className="text-[11px] font-bold text-[#8F650E] bg-[#FFF4CC] border border-[#E0B84C] px-2 py-0.5 rounded-[3px]">
-                        Owner · Sin cooldown · Puede reclamar usuarios
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#8A5E00]">
+                        <Crown size={11} className="shrink-0" />
+                        <span>Sin cooldown · Puede reclamar usuarios</span>
                       </span>
                     ) : profile.role === 'admin' ? (
-                      <span className="text-[11px] font-bold text-[#056DA1] bg-[#E8F4FA] border border-[#9EC8DE] px-2 py-0.5 rounded-[3px]">
-                        Admin · Sin cooldown
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#056DA1]">
+                        <Shield size={11} className="shrink-0" />
+                        <span>Sin cooldown</span>
                       </span>
                     ) : (
                       <span className="text-[11px] text-[#667788]">
@@ -648,8 +657,8 @@ export default function AccountSettingsModal({
                     )}
                   </div>
 
-                  <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-                    <div className="relative flex-1 min-w-[200px]">
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                    <div className="relative flex-1 min-w-0">
                       <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#888888]">
                         @
                       </span>
@@ -669,7 +678,7 @@ export default function AccountSettingsModal({
                         cooldownInfo.active ||
                         usernameInput.trim() === profile.username
                       }
-                      className="tw-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold disabled:opacity-50 cursor-pointer shrink-0"
+                      className="tw-btn-primary inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-bold disabled:opacity-50 cursor-pointer shrink-0 w-full sm:w-auto"
                     >
                       <Save size={13} />
                       <span>{savingUsername ? 'Guardando...' : 'Guardar usuario'}</span>
@@ -805,72 +814,79 @@ export default function AccountSettingsModal({
                 </div>
 
                 {/* App Android (Capacitor · APK) */}
-                <div className="rounded-[5px] border border-[#D5E2E9] bg-white p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Smartphone size={14} className="text-[#0084B4] shrink-0" />
-                        <h3 className="text-xs font-bold text-[#222222]">
-                          App Android (Capacitor · APK)
-                        </h3>
-                        <span className="px-1.5 py-0.5 rounded-[3px] border border-[#CBD7DF] bg-[#F4F7F9] text-[10px] font-bold text-[#556677] tabular-nums">
-                          v{APP_VERSION}
-                        </span>
-                        <span
-                          className={`px-1.5 py-0.5 rounded-[3px] border text-[10px] font-bold ${
-                            isNativeAndroid
-                              ? 'bg-[#EBF7E8] border-[#A7D39C] text-[#2F6B21]'
-                              : 'bg-[#E8F4FA] border-[#9EC8DE] text-[#056DA1]'
-                          }`}
-                        >
-                          {isNativeAndroid ? 'En app Android' : 'Navegador web'}
-                        </span>
-                        {compareSemver(androidRelease.version, APP_VERSION) > 0 && (
-                          <span className="px-1.5 py-0.5 rounded-[3px] border border-[#E0B84C] bg-[#FFF4CC] text-[10px] font-bold text-[#7A5200]">
+                <div className="rounded-[5px] border border-[#D5E2E9] bg-white p-3.5 sm:p-4 space-y-2.5 overflow-hidden">
+                  <div className="min-w-0 space-y-1">
+                    <div className="flex items-center gap-1.5">
+                      <Smartphone size={14} className="text-[#0084B4] shrink-0" />
+                      <h3 className="text-xs font-bold text-[#222222]">
+                        App Android (Capacitor · APK)
+                      </h3>
+                    </div>
+
+                    <div className="text-[11px] text-[#556677] flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                      <span className="font-bold text-[#334455] tabular-nums">
+                        Versión v{APP_VERSION}
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span
+                        className={`inline-flex items-center gap-1 font-semibold ${
+                          isNativeAndroid ? 'text-[#2B661E]' : 'text-[#056DA1]'
+                        }`}
+                      >
+                        {isNativeAndroid && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#389E28] shrink-0" />
+                        )}
+                        <span>{isNativeAndroid ? 'App Android instalada' : 'Navegador web'}</span>
+                      </span>
+                      {compareSemver(androidRelease.version, APP_VERSION) > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-bold text-[#8A5E00]">
                             Nueva versión v{androidRelease.version} disponible
                           </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-[#667788] mt-1">
-                        Descarga e instala el APK nativo (compatible con futuros Widgets en Android). Cuando haya mejoras nuevas, descarga la última versión directamente desde aquí.
-                      </p>
-                      {androidRelease.releaseNotes && (
-                        <p className="text-[11px] text-[#334455] mt-1 bg-[#F7FAFC] border border-[#DCE7EE] rounded-[4px] px-2.5 py-1.5">
-                          <strong>Novedades v{androidRelease.version}:</strong>{' '}
-                          {androidRelease.releaseNotes}
-                        </p>
+                        </>
                       )}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {isOwner && (
-                        <button
-                          type="button"
-                          onClick={() => setEditingApkConfig((v) => !v)}
-                          className="tw-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold cursor-pointer"
-                        >
-                          <Pencil size={11} />
-                          <span>{editingApkConfig ? 'Ocultar config' : 'Configurar enlace APK'}</span>
-                        </button>
-                      )}
-                      {androidRelease.apkUrl && (
-                        <a
-                          href={androidRelease.apkUrl}
-                          download="Mi-Diario.apk"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="tw-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold cursor-pointer"
-                        >
-                          <Download size={13} />
-                          <span>
-                            {compareSemver(androidRelease.version, APP_VERSION) > 0
-                              ? `Actualizar APK (v${androidRelease.version})`
-                              : 'Descargar APK'}
-                          </span>
-                          <ExternalLink size={11} className="opacity-80" />
-                        </a>
-                      )}
-                    </div>
+                    <p className="text-[11px] text-[#667788] pt-0.5 leading-relaxed">
+                      Descarga e instala el APK nativo (compatible con el Widget de horario en Android). Cuando haya mejoras nuevas, descarga la última versión directamente desde aquí.
+                    </p>
+                    {androidRelease.releaseNotes && (
+                      <p className="text-[11px] text-[#334455] pt-1 border-t border-[#ECF3F7]">
+                        <strong className="text-[#222222]">Novedades v{androidRelease.version}:</strong>{' '}
+                        {androidRelease.releaseNotes}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {isOwner && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingApkConfig((v) => !v)}
+                        className="tw-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-bold cursor-pointer max-w-full whitespace-nowrap"
+                      >
+                        <Pencil size={11} className="shrink-0" />
+                        <span>{editingApkConfig ? 'Ocultar config' : 'Configurar enlace APK'}</span>
+                      </button>
+                    )}
+                    {androidRelease.apkUrl && (
+                      <a
+                        href={androidRelease.apkUrl}
+                        download="Mi-Diario.apk"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="tw-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold cursor-pointer max-w-full whitespace-nowrap"
+                      >
+                        <Download size={13} className="shrink-0" />
+                        <span>
+                          {compareSemver(androidRelease.version, APP_VERSION) > 0
+                            ? `Actualizar APK (v${androidRelease.version})`
+                            : 'Descargar APK'}
+                        </span>
+                        <ExternalLink size={11} className="opacity-80 shrink-0" />
+                      </a>
+                    )}
                   </div>
 
                   {isOwner && editingApkConfig && (
@@ -948,14 +964,14 @@ export default function AccountSettingsModal({
                 </div>
 
                 {/* Permisos y dispositivos conectados */}
-                <div className="rounded-[5px] border border-[#D5E2E9] bg-white p-4 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#E7EFF4]">
+                <div className="rounded-[5px] border border-[#D5E2E9] bg-white p-3.5 sm:p-4 space-y-3">
+                  <div className="space-y-2">
                     <div>
                       <h3 className="text-xs font-bold text-[#222222]">
                         Dispositivos conectados ({activeSessions.length} /{' '}
                         {Number.isFinite(deviceLimit) ? deviceLimit : 'Ilimitados'})
                       </h3>
-                      <p className="text-[11px] text-[#667788]">
+                      <p className="text-[11px] text-[#667788] mt-0.5">
                         {isOwner
                           ? 'Como Owner puedes iniciar sesión en todos los dispositivos que necesites.'
                           : profile.role === 'admin'
@@ -963,52 +979,80 @@ export default function AccountSettingsModal({
                           : 'Puedes tener hasta 4 dispositivos conectados simultáneamente.'}
                       </p>
                     </div>
-                    <div className="flex items-center gap-1.5 text-[11px] font-semibold">
+
+                    {/* Franja retro 2010 de permisos (sin bloques ni pastillas) */}
+                    <div className="px-2.5 py-1.5 rounded-[3px] bg-[#F4F9FC] border border-[#DCE8F0] text-[11px] flex flex-wrap items-center gap-x-3 gap-y-1">
                       <span
-                        className={`px-2 py-0.5 rounded-[3px] border ${
-                          isOwner || profile.canEditDiary
-                            ? 'bg-[#EBF7E8] border-[#A7D39C] text-[#2F6B21]'
-                            : 'bg-[#F4F7F9] border-[#CBD7DF] text-[#667788]'
+                        className={`inline-flex items-center gap-1 font-semibold ${
+                          isOwner || profile.canEditDiary ? 'text-[#2B661E]' : 'text-[#667788]'
                         }`}
                       >
-                        Editar diario: {isOwner || profile.canEditDiary ? 'Sí' : 'Solo lectura'}
+                        <Check size={11} className="shrink-0" />
+                        <span>
+                          {isOwner || profile.canEditDiary
+                            ? 'Puede editar el diario'
+                            : 'Solo lectura en el diario'}
+                        </span>
                       </span>
                       {isPrivileged && (
-                        <span
-                          className={`px-2 py-0.5 rounded-[3px] border ${
-                            isOwner || profile.canGrantEditDiary
-                              ? 'bg-[#FFF7DC] border-[#E0C26C] text-[#7A5908]'
-                              : 'bg-[#F4F7F9] border-[#CBD7DF] text-[#667788]'
-                          }`}
-                        >
-                          Delegar edición: {isOwner || profile.canGrantEditDiary ? 'Sí' : 'No'}
-                        </span>
+                        <>
+                          <span className="text-[#C2D4DF] select-none" aria-hidden="true">
+                            |
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 font-semibold ${
+                              isOwner || profile.canGrantEditDiary
+                                ? 'text-[#7A5908]'
+                                : 'text-[#667788]'
+                            }`}
+                          >
+                            <Shield size={11} className="shrink-0" />
+                            <span>
+                              {isOwner || profile.canGrantEditDiary
+                                ? 'Puede delegar edición'
+                                : 'Sin permiso de delegación'}
+                            </span>
+                          </span>
+                        </>
                       )}
                     </div>
                   </div>
 
-                  <div className="space-y-2">
+                  <div className="rounded-[4px] border border-[#D5E2E9] divide-y divide-[#E4EEF3] overflow-hidden bg-white">
                     {activeSessions.map((s) => {
                       const isCurrent = s.deviceId === currentDeviceId;
                       return (
                         <div
                           key={s.deviceId}
-                          className="flex items-center justify-between gap-2 px-3 py-2 rounded-[4px] border border-[#E1EBF1] bg-[#FAFCFD]"
+                          className={`flex items-center justify-between gap-2.5 px-3 py-2.5 ${
+                            isCurrent
+                              ? 'bg-[#EEF7FC] border-l-[3px] border-l-[#0084B4]'
+                              : 'bg-white'
+                          }`}
                         >
-                          <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="flex items-center gap-2.5 min-w-0 flex-1">
                             <Laptop size={15} className="text-[#0084B4] shrink-0" />
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                {isCurrent && (
+                                  <span
+                                    className="w-2 h-2 rounded-full bg-[#389E28] shrink-0"
+                                    title="Sesión actual"
+                                  />
+                                )}
                                 <span className="text-xs font-bold text-[#222222] truncate">
                                   {s.label || 'Dispositivo'}
                                 </span>
-                                {isCurrent && (
-                                  <span className="px-1.5 py-0.2 rounded-[3px] bg-[#E8F4FA] border border-[#9EC8DE] text-[10px] font-bold text-[#056DA1]">
-                                    Este equipo
-                                  </span>
-                                )}
                               </div>
-                              <p className="text-[11px] text-[#778899]">
+                              <p className="text-[11px] text-[#778899] truncate">
+                                {isCurrent ? (
+                                  <>
+                                    <span className="font-semibold text-[#056DA1]">
+                                      Sesión actual
+                                    </span>
+                                    {' · '}
+                                  </>
+                                ) : null}
                                 Última actividad: {formatShortDate(s.lastSeenAt)}
                               </p>
                             </div>
@@ -1017,7 +1061,9 @@ export default function AccountSettingsModal({
                             type="button"
                             disabled={busyActionUid === s.deviceId}
                             onClick={() => handleDisconnectSession(s.deviceId)}
-                            className="tw-btn-secondary px-2.5 py-1 text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                            className={`tw-btn-secondary px-2.5 py-1 text-[11px] font-bold cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0 ${
+                              isCurrent ? 'text-[#9F3A38]' : ''
+                            }`}
                           >
                             {isCurrent ? 'Cerrar sesión' : 'Desconectar'}
                           </button>
@@ -1056,12 +1102,12 @@ export default function AccountSettingsModal({
                               <div className="flex items-center gap-2.5 min-w-0">
                                 <AvatarThumb profile={u} size="sm" />
                                 <div className="min-w-0">
-                                  <div className="flex items-center gap-2">
+                                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                                     <span className="text-xs font-bold text-[#222222] truncate">
                                       @{u.username}
                                     </span>
-                                    <span className="text-[10px] font-bold text-[#8A6212] bg-[#FCEFC7] px-1.5 py-0.5 rounded-[3px]">
-                                      Esperando aprobación
+                                    <span className="text-[11px] font-semibold text-[#8A6212]">
+                                      · Esperando aprobación
                                     </span>
                                   </div>
                                   <p className="text-[11px] text-[#667788] truncate">
@@ -1198,16 +1244,19 @@ export default function AccountSettingsModal({
                 ) : (
                   <div className="space-y-2.5">
                     {ownerUser && (
-                      <div className="p-3 rounded-[5px] border border-[#E0B84C] bg-gradient-to-b from-[#FFFDF2] to-[#FFF7DA] flex flex-wrap items-center justify-between gap-3">
+                      <div className="p-3 rounded-[5px] border border-[#E0B84C] bg-gradient-to-b from-[#FFFDF2] to-[#FFF7DA] flex flex-wrap items-center justify-between gap-2.5">
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <span className="inline-flex items-center justify-center w-8 h-8 rounded-[4px] bg-[#D9A726]/20 border border-[#C69214] text-xs font-bold text-[#6E4D00] shrink-0">
+                          <span className="text-xs font-bold text-[#6E4D00] tabular-nums w-6 text-center shrink-0">
                             #0
                           </span>
                           <AvatarThumb profile={ownerUser} size="sm" />
                           <div className="min-w-0">
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                               <span className="text-xs font-bold text-[#222222]">
                                 @{ownerUser.username}
+                              </span>
+                              <span className="text-[#C8B272] text-xs" aria-hidden="true">
+                                ·
                               </span>
                               <RoleBadge user={ownerUser} />
                             </div>
@@ -1268,10 +1317,8 @@ export default function AccountSettingsModal({
                             >
                               <div className="flex items-center gap-2.5 min-w-0">
                                 <span
-                                  className={`inline-flex items-center justify-center w-8 h-8 rounded-[4px] border text-xs font-bold tabular-nums shrink-0 ${
-                                    previewHierarchy === 1
-                                      ? 'bg-[#D9ECF7] border-[#7AB6D9] text-[#056DA1]'
-                                      : 'bg-[#EEF3F6] border-[#C5D2DA] text-[#445566]'
+                                  className={`text-xs font-bold tabular-nums w-6 text-center shrink-0 ${
+                                    previewHierarchy === 1 ? 'text-[#056DA1]' : 'text-[#556677]'
                                   }`}
                                 >
                                   #{previewHierarchy}
@@ -1289,17 +1336,17 @@ export default function AccountSettingsModal({
                                 <AvatarThumb profile={adm} size="sm" />
 
                                 <div className="min-w-0">
-                                  <div className="flex flex-wrap items-center gap-1.5">
+                                  <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
                                     <span className="text-xs font-bold text-[#222222]">
                                       @{adm.username}
                                     </span>
                                     {adm.uid === profile.uid && (
-                                      <span className="px-1.5 py-0.2 rounded-[3px] bg-[#E8F4FA] border border-[#9EC8DE] text-[10px] font-bold text-[#056DA1]">
-                                        Tú
+                                      <span className="text-[11px] font-bold text-[#056DA1]">
+                                        (tú)
                                       </span>
                                     )}
                                     <span className="text-[10px] text-[#778899]">
-                                      {(adm.activeSessions || []).length}/5 disp.
+                                      · {(adm.activeSessions || []).length}/5 disp.
                                     </span>
                                   </div>
                                   <p className="text-[11px] text-[#667788] truncate">
@@ -1364,8 +1411,9 @@ export default function AccountSettingsModal({
                                   </button>
                                 ) : (
                                   adm.canGrantEditDiary && (
-                                    <span className="px-2 py-1 rounded-[3px] border bg-[#FFF7DC] border-[#E0C26C] text-[10px] font-bold text-[#7A5908]">
-                                      Delega edición
+                                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#7A5908]">
+                                      <Check size={11} />
+                                      <span>Delega edición</span>
                                     </span>
                                   )
                                 )}
@@ -1426,7 +1474,7 @@ export default function AccountSettingsModal({
             )}
           </div>
 
-          <div className="tw-modal-footer px-5 py-3 flex items-center justify-between gap-2 shrink-0">
+          <div className="tw-modal-footer px-3.5 sm:px-5 py-3 flex items-center justify-between gap-2 shrink-0">
             <button
               type="button"
               onClick={onLogout}

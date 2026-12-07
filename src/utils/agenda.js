@@ -58,6 +58,23 @@ const WEEK_ORDINAL_TEXT = {
   '-1': 'última'
 };
 
+export const MAX_SCHEDULE_VARIANTS = 5;
+
+const MONTH_NAMES_SHORT_ES = [
+  'ene',
+  'feb',
+  'mar',
+  'abr',
+  'may',
+  'jun',
+  'jul',
+  'ago',
+  'sep',
+  'oct',
+  'nov',
+  'dic'
+];
+
 export const AGENDA_COLOR_PRESETS = [
   '#0084B4',
   '#0EA5E9',
@@ -521,34 +538,320 @@ export function formatBlockSubtitle(blk) {
   return [formatRoomTag(blk?.room), formatGroupTag(blk?.group)].filter(Boolean).join(' · ');
 }
 
+export function shiftIsoDate(iso, deltaDays) {
+  const p = parseIsoDate(iso);
+  if (!p) return '';
+  const dt = new Date(Date.UTC(p.year, p.month - 1, p.day + (Number(deltaDays) || 0)));
+  return toIsoDate(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+}
+
+function formatShortDayMonth(iso) {
+  const p = parseIsoDate(iso);
+  if (!p) return '';
+  return `${p.day} ${MONTH_NAMES_SHORT_ES[p.month - 1] || ''}`;
+}
+
+export function formatShortWeekSpan(startIso, endIso) {
+  const s = parseIsoDate(startIso);
+  const e = parseIsoDate(endIso);
+  if (!s || !e) return '';
+  if (s.year === e.year && s.month === e.month) {
+    if (s.day === e.day) return `${s.day} ${MONTH_NAMES_SHORT_ES[s.month - 1] || ''}`;
+    return `${s.day}–${e.day} ${MONTH_NAMES_SHORT_ES[s.month - 1] || ''}`;
+  }
+  return `${formatShortDayMonth(startIso)}–${formatShortDayMonth(endIso)}`;
+}
+
+/** Indica si un horario tiene múltiples variantes configuradas (2 a 5). */
+export function hasScheduleVariants(schedule) {
+  return Array.isArray(schedule?.variants) && schedule.variants.length > 1;
+}
+
+/** Devuelve la lista de variantes cuando hay más de 1; vacío si no hay variantes. */
+export function getScheduleVariants(schedule) {
+  return hasScheduleVariants(schedule) ? schedule.variants : [];
+}
+
+/** Resuelve la variante activa (o solicitada) de un horario junto con sus asignaturas. */
+export function resolveScheduleVariant(schedule, variantId = null) {
+  if (!schedule) {
+    return {
+      hasVariants: false,
+      variant: null,
+      variantId: '',
+      variantName: '',
+      subjects: []
+    };
+  }
+  if (hasScheduleVariants(schedule)) {
+    const reqId = String(variantId || schedule.activeVariantId || '');
+    const matched = schedule.variants.find((v) => v.id === reqId) || schedule.variants[0];
+    return {
+      hasVariants: true,
+      variant: matched,
+      variantId: matched.id,
+      variantName: String(matched.name || 'Variante').trim() || 'Variante',
+      subjects: Array.isArray(matched.subjects) ? matched.subjects : []
+    };
+  }
+  return {
+    hasVariants: false,
+    variant: null,
+    variantId: '',
+    variantName: '',
+    subjects: Array.isArray(schedule.subjects) ? schedule.subjects : []
+  };
+}
+
+export function getScheduleSubjects(schedule, variantId = null) {
+  return resolveScheduleVariant(schedule, variantId).subjects;
+}
+
+export function scheduleHasAlternatingSlots(schedule, variantId = null) {
+  const subjects = getScheduleSubjects(schedule, variantId);
+  return subjects.some((sub) =>
+    (sub?.slots || []).some((sl) =>
+      sl?.alternation?.mode === 'interleaved' ||
+      sl?.alternation?.mode === 'specific_weeks' ||
+      sl?.alternation?.mode === 'overlap'
+    )
+  );
+}
+
+export function scheduleHasWeekDependentSlots(schedule, variantId = null) {
+  const subjects = getScheduleSubjects(schedule, variantId);
+  return subjects.some((sub) =>
+    (sub?.slots || []).some(
+      (sl) =>
+        sl?.alternation?.mode === 'interleaved' ||
+        sl?.alternation?.mode === 'specific_weeks'
+    )
+  );
+}
+
+/** Genera las semanas secuenciales del periodo alineadas a `weekStartDay`. */
+export function getSchedulePeriodWeeks(schedule, weekStartDay = 0) {
+  const { startDate, endDate } = resolveScheduleRange(schedule, weekStartDay);
+  if (!startDate || !endDate || startDate > endDate) return [];
+
+  const startParsed = parseIsoDate(startDate);
+  if (!startParsed) return [];
+
+  const startOffset = getDayOffsetFromWeekStart(
+    startParsed.year,
+    startParsed.month,
+    startParsed.day,
+    weekStartDay
+  );
+  let weekAnchor = shiftIsoDate(startDate, -startOffset);
+  const weeks = [];
+  let weekNumber = 1;
+
+  while (weekAnchor <= endDate && weekNumber <= 104) {
+    const weekEndAnchor = shiftIsoDate(weekAnchor, 6);
+    const effStart = weekAnchor < startDate ? startDate : weekAnchor;
+    const effEnd = weekEndAnchor > endDate ? endDate : weekEndAnchor;
+    if (effStart <= effEnd) {
+      weeks.push({
+        weekNumber,
+        anchorStart: weekAnchor,
+        anchorEnd: weekEndAnchor,
+        startDate: effStart,
+        endDate: effEnd,
+        shortRangeLabel: formatShortWeekSpan(effStart, effEnd)
+      });
+    }
+    weekAnchor = shiftIsoDate(weekAnchor, 7);
+    weekNumber += 1;
+  }
+
+  return weeks;
+}
+
+/** Devuelve el número de semana (base 1) dentro del periodo para una fecha ISO dada. */
+export function getPeriodWeekNumberForDate(schedule, isoDate, weekStartDay = 0) {
+  if (!schedule || !parseIsoDate(isoDate)) return 1;
+  const { startDate, endDate } = resolveScheduleRange(schedule, weekStartDay);
+  if (!startDate || !endDate || startDate > endDate) return 1;
+  if (isoDate < startDate) return 1;
+
+  const startParsed = parseIsoDate(startDate);
+  if (!startParsed) return 1;
+  const startOffset = getDayOffsetFromWeekStart(
+    startParsed.year,
+    startParsed.month,
+    startParsed.day,
+    weekStartDay
+  );
+  const firstWeekAnchor = shiftIsoDate(startDate, -startOffset);
+  const clampedIso = isoDate > endDate ? endDate : isoDate;
+  const diffDays = daysBetweenIso(firstWeekAnchor, clampedIso);
+  return Math.max(1, Math.floor(diffDays / 7) + 1);
+}
+
+/** Devuelve la semana actual si `referenceIso` cae dentro del periodo, o 1 en caso contrario. */
+export function getDefaultWeekNumberForSchedule(
+  schedule,
+  referenceIso = getTodayIso(),
+  weekStartDay = 0
+) {
+  if (!schedule || !parseIsoDate(referenceIso)) return 1;
+  const { startDate, endDate } = resolveScheduleRange(schedule, weekStartDay);
+  if (!startDate || !endDate || startDate > endDate) return 1;
+  if (referenceIso >= startDate && referenceIso <= endDate) {
+    return getPeriodWeekNumberForDate(schedule, referenceIso, weekStartDay);
+  }
+  return 1;
+}
+
+export function formatAlternationSummary(alt) {
+  if (!alt || !alt.mode) return '';
+  if (alt.mode === 'interleaved') {
+    return 'Alternante · Intercalado (semanas impares / pares)';
+  }
+  if (alt.mode === 'specific_weeks') {
+    const weeks = Array.isArray(alt.overrideWeeks) ? alt.overrideWeeks : [];
+    const listText = weeks.length > 0 ? `Sem. ${weeks.join(', ')}` : 'sin semanas elegidas';
+    return `Alternante · Semanas concretas (${listText})`;
+  }
+  if (alt.mode === 'overlap') {
+    return 'Alternante · En superposición (ambos visibles)';
+  }
+  return '';
+}
+
+function buildExpandedBlockItem(sub, slotObj, slotId, blockId, alternationMeta = null) {
+  return {
+    id: blockId,
+    slotId,
+    subjectId: String(sub.id),
+    dayOfWeek: Math.max(0, Math.min(6, Number(slotObj.dayOfWeek) || 0)),
+    startMin: Math.max(0, Math.min(1410, Number(slotObj.startMin) || 480)),
+    endMin: Math.max(30, Math.min(1440, Number(slotObj.endMin) || 540)),
+    title: String(sub.title || 'Bloque').trim() || 'Bloque',
+    group: typeof sub.group === 'string' ? sub.group.trim() : '',
+    room: typeof slotObj.room === 'string' ? slotObj.room.trim() : '',
+    details: typeof sub.details === 'string' ? sub.details.trim() : '',
+    color: sub.color || '#0084B4',
+    subject: sub,
+    alternation: alternationMeta
+  };
+}
+
 /**
- * Expande las asignaturas (`schedule.subjects`) y sus múltiples franjas horarias en bloques
- * individuales listos para layout/renderizado, manteniendo respaldo para `schedule.blocks` legados.
+ * Expande las asignaturas de la variante resuelta y sus franjas horarias en bloques
+ * listos para layout/renderizado, evaluando horarios alternantes por semana del periodo.
  */
-export function expandScheduleBlocks(schedule) {
+export function expandScheduleBlocks(schedule, options = {}) {
   if (!schedule) return [];
-  if (Array.isArray(schedule.subjects)) {
+  const {
+    variantId = null,
+    weekNumber = null,
+    isoDate = null,
+    weekStartDay = 0,
+    includeAllAlternating = false
+  } = options || {};
+
+  const resolvedVariant = resolveScheduleVariant(schedule, variantId);
+  const subjectsList = hasScheduleVariants(schedule)
+    ? resolvedVariant.subjects
+    : Array.isArray(schedule.subjects)
+    ? schedule.subjects
+    : null;
+
+  if (Array.isArray(subjectsList)) {
+    const effectiveWeek =
+      Number.isFinite(Number(weekNumber)) && Number(weekNumber) >= 1
+        ? Math.floor(Number(weekNumber))
+        : isoDate
+        ? getPeriodWeekNumberForDate(schedule, isoDate, weekStartDay)
+        : getDefaultWeekNumberForSchedule(schedule, getTodayIso(), weekStartDay);
+
     const expanded = [];
-    for (const sub of schedule.subjects) {
+    for (const sub of subjectsList) {
       if (!sub || !Array.isArray(sub.slots)) continue;
       for (let sIdx = 0; sIdx < sub.slots.length; sIdx++) {
         const slot = sub.slots[sIdx];
         if (!slot) continue;
         const slotId = String(slot.id || `${sub.id}-slot-${sIdx}`);
-        expanded.push({
-          id: slotId,
-          slotId,
-          subjectId: String(sub.id),
-          dayOfWeek: Math.max(0, Math.min(6, Number(slot.dayOfWeek) || 0)),
-          startMin: Math.max(0, Math.min(1410, Number(slot.startMin) || 480)),
-          endMin: Math.max(30, Math.min(1440, Number(slot.endMin) || 540)),
-          title: String(sub.title || 'Bloque').trim() || 'Bloque',
-          group: typeof sub.group === 'string' ? sub.group.trim() : '',
-          room: typeof slot.room === 'string' ? slot.room.trim() : '',
-          details: typeof sub.details === 'string' ? sub.details.trim() : '',
-          color: sub.color || '#0084B4',
-          subject: sub
-        });
+        const alt = slot.alternation;
+
+        if (
+          alt &&
+          alt.secondary &&
+          (alt.mode === 'interleaved' || alt.mode === 'specific_weeks' || alt.mode === 'overlap')
+        ) {
+          const overrideWeeks = Array.isArray(alt.overrideWeeks)
+            ? alt.overrideWeeks.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n >= 1)
+            : [];
+          const primarySlot = {
+            dayOfWeek: Math.max(0, Math.min(6, Number(slot.dayOfWeek) || 0)),
+            startMin: Math.max(0, Math.min(1410, Number(slot.startMin) || 480)),
+            endMin: Math.max(30, Math.min(1440, Number(slot.endMin) || 540)),
+            room: typeof slot.room === 'string' ? slot.room.trim() : ''
+          };
+          const secondarySlot = {
+            dayOfWeek: Math.max(0, Math.min(6, Number(alt.secondary.dayOfWeek) || 0)),
+            startMin: Math.max(0, Math.min(1410, Number(alt.secondary.startMin) || 480)),
+            endMin: Math.max(30, Math.min(1440, Number(alt.secondary.endMin) || 540)),
+            room: typeof alt.secondary.room === 'string' ? alt.secondary.room.trim() : ''
+          };
+
+          const metaBase = {
+            mode: alt.mode,
+            weekNumber: effectiveWeek,
+            overrideWeeks,
+            primarySlot,
+            secondarySlot
+          };
+
+          if (includeAllAlternating || alt.mode === 'overlap') {
+            expanded.push(
+              buildExpandedBlockItem(sub, primarySlot, slotId, `${slotId}-A`, {
+                ...metaBase,
+                side: 'A'
+              })
+            );
+            expanded.push(
+              buildExpandedBlockItem(sub, secondarySlot, slotId, `${slotId}-B`, {
+                ...metaBase,
+                side: 'B'
+              })
+            );
+          } else if (alt.mode === 'interleaved') {
+            const usePrimary = effectiveWeek % 2 === 1;
+            const chosen = usePrimary ? primarySlot : secondarySlot;
+            expanded.push(
+              buildExpandedBlockItem(
+                sub,
+                chosen,
+                slotId,
+                `${slotId}-${usePrimary ? 'A' : 'B'}`,
+                {
+                  ...metaBase,
+                  side: usePrimary ? 'A' : 'B'
+                }
+              )
+            );
+          } else {
+            const useSecondary = overrideWeeks.includes(effectiveWeek);
+            const chosen = useSecondary ? secondarySlot : primarySlot;
+            expanded.push(
+              buildExpandedBlockItem(
+                sub,
+                chosen,
+                slotId,
+                `${slotId}-${useSecondary ? 'B' : 'A'}`,
+                {
+                  ...metaBase,
+                  side: useSecondary ? 'B' : 'A'
+                }
+              )
+            );
+          }
+        } else {
+          expanded.push(buildExpandedBlockItem(sub, slot, slotId, slotId, null));
+        }
       }
     }
     return expanded;
@@ -569,7 +872,8 @@ export function expandScheduleBlocks(schedule) {
       room: typeof blk.room === 'string' ? blk.room.trim() : '',
       details: typeof blk.details === 'string' ? blk.details.trim() : '',
       color: blk.color || '#0084B4',
-      subject: null
+      subject: null,
+      alternation: null
     };
   });
 }
@@ -585,7 +889,9 @@ export function getWeekScheduleOverlays(weekDays, schedules = [], weekStartDay =
 
   const primaryByCol = weekDays.map((cell) => {
     const active = getActiveSchedulesForDate(schedules, cell.iso, weekStartDay).find((sch) =>
-      expandScheduleBlocks(sch).some((b) => Number(b.dayOfWeek) === cell.dayOfWeek)
+      expandScheduleBlocks(sch, { isoDate: cell.iso, weekStartDay }).some(
+        (b) => Number(b.dayOfWeek) === cell.dayOfWeek
+      )
     );
     return active || null;
   });
@@ -628,19 +934,12 @@ export function buildCalendarScheduleLayout(weeks = [], schedules = [], weekStar
     return { cellMeta, rowHasLabel };
   }
 
-  const expandedBySchId = new Map();
-  const getDaySet = (sch) => {
-    if (!expandedBySchId.has(sch.id)) {
-      const set = new Set(expandScheduleBlocks(sch).map((b) => Number(b.dayOfWeek)));
-      expandedBySchId.set(sch.id, set);
-    }
-    return expandedBySchId.get(sch.id);
-  };
-
   const grid = weeks.map((weekDays) =>
     (weekDays || []).map((cell) => {
       const active = getActiveSchedulesForDate(schedules, cell.iso, weekStartDay).find((sch) =>
-        getDaySet(sch).has(cell.dayOfWeek)
+        expandScheduleBlocks(sch, { isoDate: cell.iso, weekStartDay }).some(
+          (b) => Number(b.dayOfWeek) === cell.dayOfWeek
+        )
       );
       return active || null;
     })

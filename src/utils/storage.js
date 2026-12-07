@@ -259,6 +259,40 @@ function normalizeFranchiseLogos(rawLogos, characters = [], backfillFromCharacte
   return result;
 }
 
+const MAX_SCHEDULE_VARIANTS = 5;
+const VALID_ALTERNATION_MODES = new Set(['interleaved', 'specific_weeks', 'overlap']);
+
+function normalizeSlotAlternation(rawAlt) {
+  if (!rawAlt || typeof rawAlt !== 'object') return null;
+  const mode = String(rawAlt.mode || '').trim();
+  if (!VALID_ALTERNATION_MODES.has(mode)) return null;
+
+  const rawSec = rawAlt.secondary && typeof rawAlt.secondary === 'object' ? rawAlt.secondary : {};
+  const secStart = Math.max(0, Math.min(1410, Number(rawSec.startMin) || 480));
+  const secEnd = Math.max(secStart + 30, Math.min(1440, Number(rawSec.endMin) || secStart + 60));
+
+  const weekSet = new Set();
+  if (Array.isArray(rawAlt.overrideWeeks)) {
+    for (const w of rawAlt.overrideWeeks) {
+      const n = Math.floor(Number(w));
+      if (Number.isFinite(n) && n >= 1) {
+        weekSet.add(n);
+      }
+    }
+  }
+
+  return {
+    mode,
+    secondary: {
+      dayOfWeek: Math.max(0, Math.min(6, Number(rawSec.dayOfWeek) || 0)),
+      startMin: secStart,
+      endMin: secEnd,
+      room: typeof rawSec.room === 'string' ? rawSec.room.trim() : ''
+    },
+    overrideWeeks: mode === 'specific_weeks' ? Array.from(weekSet).sort((a, b) => a - b) : []
+  };
+}
+
 function normalizeSubjectsList(rawSubjects, legacyBlocks) {
   if (Array.isArray(rawSubjects)) {
     return rawSubjects
@@ -275,13 +309,18 @@ function normalizeSubjectsList(rawSubjects, legacyBlocks) {
             startMin + 30,
             Math.min(1440, Number(slot?.endMin) || startMin + 60)
           );
-          return {
+          const alternation = normalizeSlotAlternation(slot?.alternation);
+          const cleanSlot = {
             id: String(slot?.id || `slt-${sIdx}-${slotIdx}`),
             dayOfWeek: Math.max(0, Math.min(6, Number(slot?.dayOfWeek) || 0)),
             startMin,
             endMin,
             room: typeof slot?.room === 'string' ? slot.room.trim() : ''
           };
+          if (alternation) {
+            cleanSlot.alternation = alternation;
+          }
+          return cleanSlot;
         })
       }))
       .filter((sub) => sub.slots.length > 0);
@@ -334,7 +373,55 @@ function normalizeSchedules(rawSchedules) {
   return rawSchedules
     .filter((sch) => sch && sch.id)
     .map((sch) => {
-      const { order: _order, blocks: legacyBlocks, subjects: rawSubjects, ...rest } = sch;
+      const {
+        order: _order,
+        blocks: legacyBlocks,
+        subjects: rawSubjects,
+        variants: rawVariants,
+        activeVariantId: rawActiveVariantId,
+        ...rest
+      } = sch;
+
+      const normalizedVariants = Array.isArray(rawVariants)
+        ? rawVariants
+            .filter((v) => v && typeof v === 'object')
+            .slice(0, MAX_SCHEDULE_VARIANTS)
+            .map((v, vIdx) => ({
+              id: String(v.id || `var-${vIdx + 1}`),
+              name: String(v.name || `Variante ${vIdx + 1}`).trim() || `Variante ${vIdx + 1}`,
+              subjects: normalizeSubjectsList(v.subjects, null)
+            }))
+        : [];
+
+      if (normalizedVariants.length > 1) {
+        const matchedActive = normalizedVariants.find(
+          (v) => v.id === String(rawActiveVariantId || '')
+        );
+        const activeVariant = matchedActive || normalizedVariants[0];
+        return {
+          ...rest,
+          id: String(sch.id),
+          name: String(sch.name || 'Horario').trim() || 'Horario',
+          startMode: sch.startMode === 'week' ? 'week' : 'date',
+          startDate: typeof sch.startDate === 'string' ? sch.startDate : '',
+          startWeek: sch.startWeek || null,
+          endMode: sch.endMode === 'week' ? 'week' : 'date',
+          endDate: typeof sch.endDate === 'string' ? sch.endDate : '',
+          endWeek: sch.endWeek || null,
+          variants: normalizedVariants,
+          activeVariantId: activeVariant.id,
+          subjects: activeVariant.subjects,
+          createdAt: sch.createdAt || '',
+          updatedAt: sch.updatedAt || ''
+        };
+      }
+
+      const singleSubjects = Array.isArray(rawSubjects)
+        ? normalizeSubjectsList(rawSubjects, legacyBlocks)
+        : normalizedVariants.length === 1
+        ? normalizedVariants[0].subjects
+        : normalizeSubjectsList(rawSubjects, legacyBlocks);
+
       return {
         ...rest,
         id: String(sch.id),
@@ -345,7 +432,9 @@ function normalizeSchedules(rawSchedules) {
         endMode: sch.endMode === 'week' ? 'week' : 'date',
         endDate: typeof sch.endDate === 'string' ? sch.endDate : '',
         endWeek: sch.endWeek || null,
-        subjects: normalizeSubjectsList(rawSubjects, legacyBlocks),
+        variants: [],
+        activeVariantId: '',
+        subjects: singleSubjects,
         createdAt: sch.createdAt || '',
         updatedAt: sch.updatedAt || ''
       };

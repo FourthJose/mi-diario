@@ -6,9 +6,36 @@ import {
   AgendaEventModal,
   AgendaItemDetailModal,
   ScheduleBlockModal,
-  SchedulePeriodModal
+  SchedulePeriodModal,
+  ScheduleVariantModal
 } from './AgendaModals';
-import { getTodayIso } from '../utils/agenda';
+import {
+  MAX_SCHEDULE_VARIANTS,
+  getScheduleSubjects,
+  getTodayIso,
+  hasScheduleVariants,
+  resolveScheduleVariant
+} from '../utils/agenda';
+
+function cloneSubjectsDeep(subjects = []) {
+  return (Array.isArray(subjects) ? subjects : []).map((sub) => ({
+    ...sub,
+    slots: (Array.isArray(sub?.slots) ? sub.slots : []).map((sl) => ({
+      ...sl,
+      ...(sl?.alternation
+        ? {
+            alternation: {
+              ...sl.alternation,
+              secondary: sl.alternation.secondary ? { ...sl.alternation.secondary } : undefined,
+              overrideWeeks: Array.isArray(sl.alternation.overrideWeeks)
+                ? [...sl.alternation.overrideWeeks]
+                : []
+            }
+          }
+        : {})
+    }))
+  }));
+}
 
 export default function AgendaView({
   schedules = [],
@@ -26,9 +53,18 @@ export default function AgendaView({
   const [selectedDate, setSelectedDate] = useState(getTodayIso());
 
   const [periodModal, setPeriodModal] = useState({ open: false, schedule: null });
+  const [variantModal, setVariantModal] = useState({
+    open: false,
+    mode: 'create',
+    schedule: null,
+    variant: null,
+    sourceVariantId: ''
+  });
+  const [selectedVariantBySchedule, setSelectedVariantBySchedule] = useState({});
   const [blockModal, setBlockModal] = useState({
     open: false,
     schedule: null,
+    variantId: '',
     subject: null,
     focusedSlotId: null,
     defaultDayOfWeek: 0,
@@ -44,9 +80,17 @@ export default function AgendaView({
   useEffect(() => {
     if (!editMode) {
       setPeriodModal({ open: false, schedule: null });
+      setVariantModal({
+        open: false,
+        mode: 'create',
+        schedule: null,
+        variant: null,
+        sourceVariantId: ''
+      });
       setBlockModal({
         open: false,
         schedule: null,
+        variantId: '',
         subject: null,
         focusedSlotId: null,
         defaultDayOfWeek: 0,
@@ -77,18 +121,49 @@ export default function AgendaView({
   const handleSaveSubject = async (subjectPayload) => {
     const targetSchedule = blockModal.schedule;
     if (!targetSchedule) return;
-    const currentSubjects = Array.isArray(targetSchedule.subjects) ? targetSchedule.subjects : [];
-    const exists = currentSubjects.some((s) => s.id === subjectPayload.id);
-    const nextSubjects = exists
-      ? currentSubjects.map((s) => (s.id === subjectPayload.id ? subjectPayload : s))
-      : [...currentSubjects, subjectPayload];
-
     const { blocks: _legacyBlocks, ...cleanSchedule } = targetSchedule;
-    const updatedSchedule = {
-      ...cleanSchedule,
-      subjects: nextSubjects,
-      updatedAt: new Date().toISOString()
-    };
+
+    let updatedSchedule;
+    if (hasScheduleVariants(targetSchedule)) {
+      const targetVarId =
+        blockModal.variantId ||
+        targetSchedule.activeVariantId ||
+        targetSchedule.variants[0]?.id;
+      const nextVariants = targetSchedule.variants.map((v) => {
+        if (v.id !== targetVarId) return v;
+        const currentSubjects = Array.isArray(v.subjects) ? v.subjects : [];
+        const existsInVar = currentSubjects.some((s) => s.id === subjectPayload.id);
+        const nextVarSubjects = existsInVar
+          ? currentSubjects.map((s) => (s.id === subjectPayload.id ? subjectPayload : s))
+          : [...currentSubjects, subjectPayload];
+        return { ...v, subjects: nextVarSubjects };
+      });
+      const activeVar =
+        nextVariants.find((v) => v.id === targetSchedule.activeVariantId) || nextVariants[0];
+      updatedSchedule = {
+        ...cleanSchedule,
+        variants: nextVariants,
+        activeVariantId: activeVar?.id || '',
+        subjects: activeVar?.subjects || [],
+        updatedAt: new Date().toISOString()
+      };
+    } else {
+      const currentSubjects = Array.isArray(targetSchedule.subjects) ? targetSchedule.subjects : [];
+      const exists = currentSubjects.some((s) => s.id === subjectPayload.id);
+      const nextSubjects = exists
+        ? currentSubjects.map((s) => (s.id === subjectPayload.id ? subjectPayload : s))
+        : [...currentSubjects, subjectPayload];
+
+      updatedSchedule = {
+        ...cleanSchedule,
+        subjects: nextSubjects,
+        updatedAt: new Date().toISOString()
+      };
+    }
+
+    const exists = getScheduleSubjects(targetSchedule, blockModal.variantId).some(
+      (s) => s.id === subjectPayload.id
+    );
     const nextSchedules = schedules.map((s) =>
       s.id === updatedSchedule.id ? updatedSchedule : s
     );
@@ -99,6 +174,7 @@ export default function AgendaView({
     setBlockModal({
       open: false,
       schedule: null,
+      variantId: '',
       subject: null,
       focusedSlotId: null,
       defaultDayOfWeek: 0,
@@ -110,11 +186,35 @@ export default function AgendaView({
     const targetSchedule = blockModal.schedule;
     if (!targetSchedule) return;
     const { blocks: _legacyBlocks, ...cleanSchedule } = targetSchedule;
-    const updatedSchedule = {
-      ...cleanSchedule,
-      subjects: (targetSchedule.subjects || []).filter((s) => s.id !== targetSubject.id),
-      updatedAt: new Date().toISOString()
-    };
+
+    let updatedSchedule;
+    if (hasScheduleVariants(targetSchedule)) {
+      const targetVarId =
+        blockModal.variantId ||
+        targetSchedule.activeVariantId ||
+        targetSchedule.variants[0]?.id;
+      const nextVariants = targetSchedule.variants.map((v) =>
+        v.id === targetVarId
+          ? { ...v, subjects: (v.subjects || []).filter((s) => s.id !== targetSubject.id) }
+          : v
+      );
+      const activeVar =
+        nextVariants.find((v) => v.id === targetSchedule.activeVariantId) || nextVariants[0];
+      updatedSchedule = {
+        ...cleanSchedule,
+        variants: nextVariants,
+        activeVariantId: activeVar?.id || '',
+        subjects: activeVar?.subjects || [],
+        updatedAt: new Date().toISOString()
+      };
+    } else {
+      updatedSchedule = {
+        ...cleanSchedule,
+        subjects: (targetSchedule.subjects || []).filter((s) => s.id !== targetSubject.id),
+        updatedAt: new Date().toISOString()
+      };
+    }
+
     const nextSchedules = schedules.map((s) =>
       s.id === updatedSchedule.id ? updatedSchedule : s
     );
@@ -122,11 +222,153 @@ export default function AgendaView({
     setBlockModal({
       open: false,
       schedule: null,
+      variantId: '',
       subject: null,
       focusedSlotId: null,
       defaultDayOfWeek: 0,
       defaultStartMin: 480
     });
+  };
+
+  const handleSaveVariant = async ({ mode, variantId, name, baseName, copyFromCurrent }) => {
+    const targetSchedule = variantModal.schedule;
+    if (!targetSchedule) return;
+    const nowIso = new Date().toISOString();
+
+    if (mode === 'rename' && variantId) {
+      const nextVariants = (targetSchedule.variants || []).map((v) =>
+        v.id === variantId ? { ...v, name } : v
+      );
+      const nextSchedules = schedules.map((s) =>
+        s.id === targetSchedule.id ? { ...s, variants: nextVariants, updatedAt: nowIso } : s
+      );
+      await onSaveSchedules(nextSchedules, 'Variante renombrada');
+      setVariantModal({
+        open: false,
+        mode: 'create',
+        schedule: null,
+        variant: null,
+        sourceVariantId: ''
+      });
+      return;
+    }
+
+    const existingVars = hasScheduleVariants(targetSchedule) ? targetSchedule.variants : [];
+    if (existingVars.length >= MAX_SCHEDULE_VARIANTS) {
+      throw new Error(`Máximo ${MAX_SCHEDULE_VARIANTS} variantes por horario.`);
+    }
+
+    const sourceSubjects = getScheduleSubjects(targetSchedule, variantModal.sourceVariantId);
+    const copiedSubjects = copyFromCurrent ? cloneSubjectsDeep(sourceSubjects) : [];
+    const newVarId = `var-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+    const newVariant = { id: newVarId, name, subjects: copiedSubjects };
+
+    let nextVariants;
+    let nextActiveId;
+    let nextTopSubjects;
+
+    if (hasScheduleVariants(targetSchedule)) {
+      nextVariants = [...targetSchedule.variants, newVariant];
+      nextActiveId = targetSchedule.activeVariantId || nextVariants[0].id;
+      const activeVar = nextVariants.find((v) => v.id === nextActiveId) || nextVariants[0];
+      nextTopSubjects = activeVar.subjects;
+    } else {
+      const baseVarId = `var-base-${Date.now().toString(36)}`;
+      const baseSubjects = cloneSubjectsDeep(targetSchedule.subjects || []);
+      const baseVariant = {
+        id: baseVarId,
+        name: baseName || 'Principal',
+        subjects: baseSubjects
+      };
+      nextVariants = [baseVariant, newVariant];
+      nextActiveId = baseVarId;
+      nextTopSubjects = baseSubjects;
+    }
+
+    const nextSchedules = schedules.map((s) =>
+      s.id === targetSchedule.id
+        ? {
+            ...s,
+            variants: nextVariants,
+            activeVariantId: nextActiveId,
+            subjects: nextTopSubjects,
+            updatedAt: nowIso
+          }
+        : s
+    );
+
+    await onSaveSchedules(nextSchedules, 'Variante creada');
+    setSelectedVariantBySchedule((prev) => ({
+      ...prev,
+      [targetSchedule.id]: newVarId
+    }));
+    setVariantModal({
+      open: false,
+      mode: 'create',
+      schedule: null,
+      variant: null,
+      sourceVariantId: ''
+    });
+  };
+
+  const handleDeleteVariant = async (targetSchedule, variantId) => {
+    if (!targetSchedule || !hasScheduleVariants(targetSchedule)) return;
+    const remaining = targetSchedule.variants.filter((v) => v.id !== variantId);
+    const nowIso = new Date().toISOString();
+
+    let updatedSchedule;
+    if (remaining.length <= 1) {
+      const last = remaining[0];
+      updatedSchedule = {
+        ...targetSchedule,
+        variants: [],
+        activeVariantId: '',
+        subjects: last ? cloneSubjectsDeep(last.subjects) : targetSchedule.subjects || [],
+        updatedAt: nowIso
+      };
+      setSelectedVariantBySchedule((prev) => {
+        const next = { ...prev };
+        delete next[targetSchedule.id];
+        return next;
+      });
+    } else {
+      const nextActive =
+        remaining.find((v) => v.id === targetSchedule.activeVariantId) || remaining[0];
+      updatedSchedule = {
+        ...targetSchedule,
+        variants: remaining,
+        activeVariantId: nextActive.id,
+        subjects: nextActive.subjects,
+        updatedAt: nowIso
+      };
+      setSelectedVariantBySchedule((prev) => ({
+        ...prev,
+        [targetSchedule.id]:
+          prev[targetSchedule.id] === variantId ? remaining[0].id : prev[targetSchedule.id]
+      }));
+    }
+
+    const nextSchedules = schedules.map((s) =>
+      s.id === targetSchedule.id ? updatedSchedule : s
+    );
+    await onSaveSchedules(nextSchedules, 'Variante eliminada');
+  };
+
+  const handleSetDefaultVariant = async (targetSchedule, variantId) => {
+    if (!targetSchedule || !hasScheduleVariants(targetSchedule)) return;
+    const chosen = targetSchedule.variants.find((v) => v.id === variantId);
+    if (!chosen) return;
+    const nextSchedules = schedules.map((s) =>
+      s.id === targetSchedule.id
+        ? {
+            ...s,
+            activeVariantId: chosen.id,
+            subjects: chosen.subjects,
+            updatedAt: new Date().toISOString()
+          }
+        : s
+    );
+    await onSaveSchedules(nextSchedules, `Variante predeterminada: ${chosen.name}`);
   };
 
   const handleSaveEvent = async (eventPayload) => {
@@ -173,24 +415,50 @@ export default function AgendaView({
           agendaEvents={agendaEvents}
           editMode={editMode}
           weekStartDay={weekStartDay}
+          selectedVariantBySchedule={selectedVariantBySchedule}
+          onSelectVariant={(scheduleId, variantId) =>
+            setSelectedVariantBySchedule((prev) => ({ ...prev, [scheduleId]: variantId }))
+          }
           onOpenCalendarMode={() => setViewMode('calendar')}
           onShowToast={onShowToast}
           onAddSchedulePeriod={() => setPeriodModal({ open: true, schedule: null })}
           onEditSchedulePeriod={(sch) => setPeriodModal({ open: true, schedule: sch })}
           onDeleteSchedulePeriod={handleDeletePeriod}
-          onAddBlock={(sch, dayOfWeek, startMin) =>
+          onAddVariant={(sch, currentVariantId) =>
+            setVariantModal({
+              open: true,
+              mode: 'create',
+              schedule: sch,
+              variant: null,
+              sourceVariantId: currentVariantId || ''
+            })
+          }
+          onRenameVariant={(sch, variantObj) =>
+            setVariantModal({
+              open: true,
+              mode: 'rename',
+              schedule: sch,
+              variant: variantObj,
+              sourceVariantId: variantObj?.id || ''
+            })
+          }
+          onDeleteVariant={handleDeleteVariant}
+          onSetDefaultVariant={handleSetDefaultVariant}
+          onAddBlock={(sch, dayOfWeek, startMin, variantId = '') =>
             setBlockModal({
               open: true,
               schedule: sch,
+              variantId,
               subject: null,
               focusedSlotId: null,
               defaultDayOfWeek: dayOfWeek,
               defaultStartMin: startMin
             })
           }
-          onEditBlock={(sch, blk) => {
+          onEditBlock={(sch, blk, variantId = '') => {
+            const subjectsPool = getScheduleSubjects(sch, variantId);
             const matchedSubject =
-              (sch.subjects || []).find((s) => s.id === blk.subjectId) ||
+              subjectsPool.find((s) => s.id === blk.subjectId) ||
               blk.subject || {
                 id: blk.subjectId || blk.id,
                 title: blk.title,
@@ -210,14 +478,15 @@ export default function AgendaView({
             setBlockModal({
               open: true,
               schedule: sch,
+              variantId,
               subject: matchedSubject,
               focusedSlotId: blk.slotId || blk.id,
               defaultDayOfWeek: blk.dayOfWeek,
               defaultStartMin: blk.startMin
             });
           }}
-          onViewBlockDetail={(blk, sch) =>
-            setDetailItem({ kind: 'block', data: blk, schedule: sch })
+          onViewBlockDetail={(blk, sch, variantName = '') =>
+            setDetailItem({ kind: 'block', data: blk, schedule: sch, variantName })
           }
           onAddEvent={(defaultDate) =>
             setEventModal({ open: true, event: null, defaultDate: defaultDate || getTodayIso() })
@@ -250,14 +519,40 @@ export default function AgendaView({
         onClose={() => setPeriodModal({ open: false, schedule: null })}
       />
 
+      <ScheduleVariantModal
+        open={variantModal.open}
+        mode={variantModal.mode}
+        schedule={variantModal.schedule}
+        initialVariant={variantModal.variant}
+        sourceVariantName={
+          resolveScheduleVariant(variantModal.schedule, variantModal.sourceVariantId).variantName
+        }
+        onSave={handleSaveVariant}
+        onClose={() =>
+          setVariantModal({
+            open: false,
+            mode: 'create',
+            schedule: null,
+            variant: null,
+            sourceVariantId: ''
+          })
+        }
+      />
+
       <ScheduleBlockModal
         open={blockModal.open}
         initialSubject={blockModal.subject}
         focusedSlotId={blockModal.focusedSlotId}
-        existingSubjects={blockModal.schedule?.subjects || []}
+        existingSubjects={getScheduleSubjects(blockModal.schedule, blockModal.variantId)}
         defaultDayOfWeek={blockModal.defaultDayOfWeek}
         defaultStartMin={blockModal.defaultStartMin}
+        schedule={blockModal.schedule}
         scheduleName={blockModal.schedule?.name || ''}
+        variantName={
+          hasScheduleVariants(blockModal.schedule)
+            ? resolveScheduleVariant(blockModal.schedule, blockModal.variantId).variantName
+            : ''
+        }
         weekStartDay={weekStartDay}
         onSave={handleSaveSubject}
         onDelete={handleDeleteSubject}
@@ -265,6 +560,7 @@ export default function AgendaView({
           setBlockModal({
             open: false,
             schedule: null,
+            variantId: '',
             subject: null,
             focusedSlotId: null,
             defaultDayOfWeek: 0,

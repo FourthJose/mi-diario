@@ -100,6 +100,10 @@ public class ScheduleWidgetProvider extends AppWidgetProvider {
                 ScheduleWidgetStore.findAllowedScheduleById(snapshot, selectedId);
 
         if (selectedSchedule != null) {
+            String selectedVariantId = ScheduleWidgetStore.getSelectedVariantId(context, appWidgetId);
+            ScheduleWidgetStore.WidgetVariant selectedVariant =
+                    ScheduleWidgetStore.resolveVariant(selectedSchedule, selectedVariantId);
+
             Bundle opts = appWidgetManager.getAppWidgetOptions(appWidgetId);
             int widthDp = Math.max(180, opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 220));
             int minH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 120);
@@ -109,6 +113,7 @@ public class ScheduleWidgetProvider extends AppWidgetProvider {
             Bitmap bmp = ScheduleWidgetRenderer.render(
                     context,
                     selectedSchedule,
+                    selectedVariant,
                     snapshot.weekStartDay,
                     widthDp,
                     heightDp

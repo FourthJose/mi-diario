@@ -7,7 +7,10 @@ import {
   RotateCcw,
   Sun,
   ChevronUp,
-  ChevronDown
+  ChevronDown,
+  ArrowLeftRight,
+  CalendarRange,
+  Layers
 } from 'lucide-react';
 import { isLightColor } from '../utils/constants';
 import {
@@ -22,7 +25,9 @@ import {
   getEventsForDate,
   getMondayDayOfWeek,
   getTodayIso,
-  parseIsoDate
+  hasScheduleVariants,
+  parseIsoDate,
+  resolveScheduleVariant
 } from '../utils/agenda';
 
 function getCurrentClockState() {
@@ -51,7 +56,8 @@ export default function AgendaDayDetailView({
     const activeSchedules = getActiveSchedulesForDate(schedules, selectedDate, weekStartDay);
     const blocks = [];
     for (const sch of activeSchedules) {
-      for (const blk of expandScheduleBlocks(sch)) {
+      const varInfo = resolveScheduleVariant(sch);
+      for (const blk of expandScheduleBlocks(sch, { isoDate: selectedDate, weekStartDay })) {
         if (Number(blk.dayOfWeek) === dow) {
           blocks.push({
             id: `schblk-${sch.id}-${blk.id}`,
@@ -59,7 +65,8 @@ export default function AgendaDayDetailView({
             startMin: blk.startMin,
             endMin: blk.endMin,
             raw: blk,
-            schedule: sch
+            schedule: sch,
+            variantName: varInfo.hasVariants ? varInfo.variantName : ''
           });
         }
       }
@@ -448,12 +455,18 @@ export default function AgendaDayDetailView({
                   const bg = blk.color || '#0084B4';
                   const light = isLightColor(bg);
                   const subtitle = formatBlockSubtitle(blk);
+                  const isVariable = Boolean(blk.alternation);
                   return (
                     <button
                       key={entry.id}
                       type="button"
                       onClick={() =>
-                        onSelectItem({ kind: 'block', data: blk, schedule: entry.schedule })
+                        onSelectItem({
+                          kind: 'block',
+                          data: blk,
+                          schedule: entry.schedule,
+                          variantName: entry.variantName || ''
+                        })
                       }
                       style={{
                         top: `calc(${topPct}% + 1px)`,
@@ -464,8 +477,21 @@ export default function AgendaDayDetailView({
                         backgroundColor: bg,
                         color: light ? '#1F2428' : '#FFFFFF'
                       }}
-                      className="absolute z-10 rounded-[4px] border border-black/20 px-2.5 py-0.5 text-center flex flex-col items-center justify-center overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.14),inset_0_1px_0_rgba(255,255,255,0.28)] hover:brightness-95 transition-all cursor-pointer"
+                      className={`absolute z-10 rounded-[4px] border ${
+                        isVariable ? 'border-dashed border-black/35' : 'border-black/20'
+                      } px-2.5 py-0.5 text-center flex flex-col items-center justify-center overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.14),inset_0_1px_0_rgba(255,255,255,0.28)] hover:brightness-95 transition-all cursor-pointer`}
                     >
+                      {isVariable && (
+                        <span className="absolute top-1 right-1 opacity-75 pointer-events-none">
+                          {blk.alternation.mode === 'specific_weeks' ? (
+                            <CalendarRange size={10} />
+                          ) : blk.alternation.mode === 'overlap' ? (
+                            <Layers size={10} />
+                          ) : (
+                            <ArrowLeftRight size={10} />
+                          )}
+                        </span>
+                      )}
                       <span className="text-xs font-bold leading-tight truncate max-w-full">
                         {blk.title}
                       </span>
@@ -481,7 +507,9 @@ export default function AgendaDayDetailView({
                       )}
                       {approxHeightPx >= 68 && (
                         <span className="text-[10px] opacity-85 leading-none mt-1 truncate max-w-full">
-                          {entry.schedule.name}
+                          {hasScheduleVariants(entry.schedule) && entry.variantName
+                            ? `${entry.schedule.name} · ${entry.variantName}`
+                            : entry.schedule.name}
                         </span>
                       )}
                     </button>

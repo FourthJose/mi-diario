@@ -58,6 +58,7 @@ public class ScheduleWidgetPickerActivity extends AppCompatActivity {
         List<ScheduleWidgetStore.WidgetSchedule> available =
                 ScheduleWidgetStore.getAvailableSchedules(snapshot);
         String currentSelected = ScheduleWidgetStore.getSelectedScheduleId(this, appWidgetId);
+        String currentSelectedVariant = ScheduleWidgetStore.getSelectedVariantId(this, appWidgetId);
 
         if (!snapshot.loggedIn || !snapshot.authorized) {
             boolean isPending = "pending".equals(snapshot.authReason);
@@ -166,29 +167,103 @@ public class ScheduleWidgetPickerActivity extends AppCompatActivity {
                 row.addView(rangeView);
             }
 
-            TextView metaView = new TextView(this);
-            int blocksCount = sch.blocks != null ? sch.blocks.size() : 0;
-            String metaText = blocksCount + (blocksCount == 1 ? " bloque" : " bloques")
-                    + (isSelected ? " · Seleccionado" : "");
-            metaView.setText(metaText);
-            metaView.setTextColor(isSelected ? 0xFF056DA1 : Color.parseColor("#778899"));
-            metaView.setTypeface(null, isSelected ? Typeface.BOLD : Typeface.NORMAL);
-            metaView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-            metaView.setPadding(0, dpToPx(2), 0, 0);
-            row.addView(metaView);
+            if (sch.hasVariants()) {
+                ScheduleWidgetStore.WidgetVariant effectiveVar = isSelected
+                        ? ScheduleWidgetStore.resolveVariant(sch, currentSelectedVariant)
+                        : null;
+                String selectedVarId = effectiveVar != null ? effectiveVar.id : "";
 
-            row.setOnClickListener(v -> {
-                ScheduleWidgetStore.setSelectedScheduleId(this, appWidgetId, sch.id);
-                ScheduleWidgetProvider.updateWidget(
-                        this,
-                        AppWidgetManager.getInstance(this),
-                        appWidgetId
-                );
-                Intent result = new Intent();
-                result.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
-                setResult(RESULT_OK, result);
-                finish();
-            });
+                TextView varHeader = new TextView(this);
+                varHeader.setText("Elige una variante (" + sch.variants.size() + "):");
+                varHeader.setTextColor(0xFF1A5878);
+                varHeader.setTypeface(null, Typeface.BOLD);
+                varHeader.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                varHeader.setPadding(0, dpToPx(6), 0, dpToPx(4));
+                row.addView(varHeader);
+
+                for (ScheduleWidgetStore.WidgetVariant variant : sch.variants) {
+                    boolean isVarSelected = isSelected && variant.id.equals(selectedVarId);
+
+                    LinearLayout varRow = new LinearLayout(this);
+                    varRow.setOrientation(LinearLayout.HORIZONTAL);
+                    varRow.setGravity(Gravity.CENTER_VERTICAL);
+                    varRow.setBackgroundResource(
+                            isVarSelected ? R.drawable.widget_item_selected_bg : R.drawable.widget_btn_secondary
+                    );
+                    varRow.setPadding(dpToPx(10), dpToPx(7), dpToPx(10), dpToPx(7));
+                    LinearLayout.LayoutParams varParams = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                    );
+                    varParams.topMargin = dpToPx(4);
+                    varRow.setLayoutParams(varParams);
+
+                    TextView varNameView = new TextView(this);
+                    varNameView.setText(variant.name);
+                    varNameView.setTextColor(isVarSelected ? 0xFF056DA1 : 0xFF222222);
+                    varNameView.setTypeface(null, Typeface.BOLD);
+                    varNameView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                    LinearLayout.LayoutParams vnParams = new LinearLayout.LayoutParams(
+                            0,
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            1f
+                    );
+                    varNameView.setLayoutParams(vnParams);
+                    varRow.addView(varNameView);
+
+                    int varBlocksCount = variant.blocks != null ? variant.blocks.size() : 0;
+                    TextView varMetaView = new TextView(this);
+                    varMetaView.setText(
+                            varBlocksCount + (varBlocksCount == 1 ? " bloque" : " bloques")
+                                    + (isVarSelected ? " · Seleccionada" : "")
+                    );
+                    varMetaView.setTextColor(isVarSelected ? 0xFF056DA1 : 0xFF667788);
+                    varMetaView.setTypeface(null, isVarSelected ? Typeface.BOLD : Typeface.NORMAL);
+                    varMetaView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+                    varRow.addView(varMetaView);
+
+                    varRow.setOnClickListener(v -> {
+                        ScheduleWidgetStore.setSelectedScheduleId(this, appWidgetId, sch.id);
+                        ScheduleWidgetStore.setSelectedVariantId(this, appWidgetId, variant.id);
+                        ScheduleWidgetProvider.updateWidget(
+                                this,
+                                AppWidgetManager.getInstance(this),
+                                appWidgetId
+                        );
+                        Intent result = new Intent();
+                        result.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
+                        setResult(RESULT_OK, result);
+                        finish();
+                    });
+
+                    row.addView(varRow);
+                }
+            } else {
+                TextView metaView = new TextView(this);
+                int blocksCount = sch.blocks != null ? sch.blocks.size() : 0;
+                String metaText = blocksCount + (blocksCount == 1 ? " bloque" : " bloques")
+                        + (isSelected ? " · Seleccionado" : "");
+                metaView.setText(metaText);
+                metaView.setTextColor(isSelected ? 0xFF056DA1 : Color.parseColor("#778899"));
+                metaView.setTypeface(null, isSelected ? Typeface.BOLD : Typeface.NORMAL);
+                metaView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+                metaView.setPadding(0, dpToPx(2), 0, 0);
+                row.addView(metaView);
+
+                row.setOnClickListener(v -> {
+                    ScheduleWidgetStore.setSelectedScheduleId(this, appWidgetId, sch.id);
+                    ScheduleWidgetStore.setSelectedVariantId(this, appWidgetId, null);
+                    ScheduleWidgetProvider.updateWidget(
+                            this,
+                            AppWidgetManager.getInstance(this),
+                            appWidgetId
+                    );
+                    Intent result = new Intent();
+                    result.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
+                    setResult(RESULT_OK, result);
+                    finish();
+                });
+            }
 
             listContainer.addView(row);
         }

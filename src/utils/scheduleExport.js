@@ -6,7 +6,8 @@ import {
   formatBlockSubtitle,
   formatMinutesTo12h,
   formatScheduleRangeLabel,
-  getOrderedWeekdays
+  getOrderedWeekdays,
+  resolveScheduleVariant
 } from './agenda';
 
 function drawRoundedRectPath(ctx, x, y, w, h, r) {
@@ -112,8 +113,16 @@ function triggerDownload(url, fileName) {
  * Exporta un horario fijo a PNG (estética Twitter 2010) incluyendo únicamente
  * los días de la semana que tienen al menos un bloque asignado.
  */
-export async function exportScheduleToPng(schedule, { weekStartDay = 0 } = {}) {
-  const blocks = expandScheduleBlocks(schedule);
+export async function exportScheduleToPng(
+  schedule,
+  { weekStartDay = 0, variantId = null, weekNumber = null } = {}
+) {
+  const variantInfo = resolveScheduleVariant(schedule, variantId);
+  const blocks = expandScheduleBlocks(schedule, {
+    variantId: variantInfo.variantId || null,
+    weekNumber,
+    weekStartDay
+  });
   if (!schedule || blocks.length === 0) {
     return { exported: false, reason: 'empty' };
   }
@@ -346,7 +355,10 @@ export async function exportScheduleToPng(schedule, { weekStartDay = 0 } = {}) {
 
   // Título en relieve (.tw-emboss, sin cursiva ni asteriscos) y subtítulo de vigencia
   const titleMaxW = Math.max(180, badgeX - (cardX + 20) - 14);
-  const titleText = fitTextWithEllipsis(ctx, schedule.name || 'Horario', titleMaxW);
+  const fullHeaderName = variantInfo.hasVariants
+    ? `${schedule.name || 'Horario'} · ${variantInfo.variantName}`
+    : schedule.name || 'Horario';
+  const titleText = fitTextWithEllipsis(ctx, fullHeaderName, titleMaxW);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
   ctx.font = `700 18px ${fontFamily}`;
@@ -578,12 +590,26 @@ export async function exportScheduleToPng(schedule, { weekStartDay = 0 } = {}) {
         ctx.restore();
       }
 
+      if (blk.alternation && bw >= 44) {
+        ctx.save();
+        ctx.globalAlpha = 0.72;
+        ctx.font = `700 9.5px ${fontFamily}`;
+        ctx.fillStyle = textColor;
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'top';
+        ctx.fillText('⇄', bx + bw - 5, by + padY);
+        ctx.restore();
+      }
+
       ctx.restore();
 
-      // Borde nítido del bloque
+      // Borde nítido del bloque (discontinuo sutil si es alternante)
       ctx.save();
+      if (blk.alternation) {
+        ctx.setLineDash([4, 3]);
+      }
       drawRoundedRectPath(ctx, bx + 0.5, by + 0.5, bw - 1, bh - 1, 5);
-      ctx.strokeStyle = 'rgba(0, 0, 0, 0.28)';
+      ctx.strokeStyle = blk.alternation ? 'rgba(0, 0, 0, 0.36)' : 'rgba(0, 0, 0, 0.28)';
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.restore();
@@ -598,7 +624,9 @@ export async function exportScheduleToPng(schedule, { weekStartDay = 0 } = {}) {
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  const fileName = `horario-${slugifyFileName(schedule.name)}.png`;
+  const fileName = variantInfo.hasVariants
+    ? `horario-${slugifyFileName(schedule.name)}-${slugifyFileName(variantInfo.variantName)}.png`
+    : `horario-${slugifyFileName(schedule.name)}.png`;
   await new Promise((resolve) => {
     if (typeof canvas.toBlob === 'function') {
       canvas.toBlob((blob) => {

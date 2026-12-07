@@ -20,6 +20,7 @@ public final class ScheduleWidgetStore {
     private static final String KEY_PAYLOAD_JSON = "payload_json";
     private static final String KEY_AUTH_REASON = "auth_reason";
     private static final String KEY_SELECTED_PREFIX = "selected_schedule_";
+    private static final String KEY_SELECTED_VARIANT_PREFIX = "selected_variant_";
 
     private ScheduleWidgetStore() {}
 
@@ -32,6 +33,15 @@ public final class ScheduleWidgetStore {
         public String room;
         public String group;
         public String color;
+        public String altMode = "";
+        public String altSide = "";
+        public List<Integer> altWeeks = new ArrayList<>();
+    }
+
+    public static final class WidgetVariant {
+        public String id;
+        public String name;
+        public List<WidgetBlock> blocks = new ArrayList<>();
     }
 
     public static final class WidgetSchedule {
@@ -42,7 +52,13 @@ public final class ScheduleWidgetStore {
         public String endDate;
         public String status;
         public long daysUntilStart;
+        public String activeVariantId = "";
+        public List<WidgetVariant> variants = new ArrayList<>();
         public List<WidgetBlock> blocks = new ArrayList<>();
+
+        public boolean hasVariants() {
+            return variants != null && variants.size() > 1;
+        }
     }
 
     public static final class WidgetSnapshot {
@@ -83,7 +99,7 @@ public final class ScheduleWidgetStore {
         editor.remove(KEY_PAYLOAD_JSON);
         editor.putString(KEY_AUTH_REASON, reason != null && !reason.isEmpty() ? reason : "unauthenticated");
         for (String key : prefs.getAll().keySet()) {
-            if (key.startsWith(KEY_SELECTED_PREFIX)) {
+            if (key.startsWith(KEY_SELECTED_PREFIX) || key.startsWith(KEY_SELECTED_VARIANT_PREFIX)) {
                 editor.remove(key);
             }
         }
@@ -106,9 +122,68 @@ public final class ScheduleWidgetStore {
         editor.apply();
     }
 
+    public static String getSelectedVariantId(Context context, int appWidgetId) {
+        if (context == null) return null;
+        return getPrefs(context).getString(KEY_SELECTED_VARIANT_PREFIX + appWidgetId, null);
+    }
+
+    public static void setSelectedVariantId(Context context, int appWidgetId, String variantId) {
+        if (context == null) return;
+        SharedPreferences.Editor editor = getPrefs(context).edit();
+        if (variantId == null || variantId.trim().isEmpty()) {
+            editor.remove(KEY_SELECTED_VARIANT_PREFIX + appWidgetId);
+        } else {
+            editor.putString(KEY_SELECTED_VARIANT_PREFIX + appWidgetId, variantId);
+        }
+        editor.apply();
+    }
+
     public static void removeWidgetSelection(Context context, int appWidgetId) {
         if (context == null) return;
-        getPrefs(context).edit().remove(KEY_SELECTED_PREFIX + appWidgetId).apply();
+        getPrefs(context)
+                .edit()
+                .remove(KEY_SELECTED_PREFIX + appWidgetId)
+                .remove(KEY_SELECTED_VARIANT_PREFIX + appWidgetId)
+                .apply();
+    }
+
+    private static WidgetBlock parseWidgetBlock(JSONObject bObj) {
+        WidgetBlock blk = new WidgetBlock();
+        blk.dayOfWeek = Math.max(0, Math.min(6, bObj.optInt("dayOfWeek", 0)));
+        blk.startMin = Math.max(0, Math.min(1410, bObj.optInt("startMin", 480)));
+        blk.endMin = Math.max(blk.startMin + 15, Math.min(1440, bObj.optInt("endMin", blk.startMin + 60)));
+        blk.title = bObj.optString("title", "Bloque");
+        blk.subtitle = bObj.optString("subtitle", "");
+        blk.room = bObj.optString("room", "");
+        blk.group = bObj.optString("group", "");
+        blk.color = bObj.optString("color", "#0084B4");
+        blk.altMode = bObj.optString("altMode", "");
+        blk.altSide = bObj.optString("altSide", "");
+        JSONArray weeksArr = bObj.optJSONArray("altWeeks");
+        if (weeksArr != null) {
+            for (int k = 0; k < weeksArr.length(); k++) {
+                int wNum = weeksArr.optInt(k, 0);
+                if (wNum >= 1) {
+                    blk.altWeeks.add(wNum);
+                }
+            }
+        }
+        return blk;
+    }
+
+    public static WidgetVariant resolveVariant(WidgetSchedule schedule, String variantId) {
+        if (schedule == null || !schedule.hasVariants()) return null;
+        if (variantId != null && !variantId.isEmpty()) {
+            for (WidgetVariant v : schedule.variants) {
+                if (variantId.equals(v.id)) return v;
+            }
+        }
+        if (schedule.activeVariantId != null && !schedule.activeVariantId.isEmpty()) {
+            for (WidgetVariant v : schedule.variants) {
+                if (schedule.activeVariantId.equals(v.id)) return v;
+            }
+        }
+        return schedule.variants.get(0);
     }
 
     public static WidgetSnapshot loadSnapshot(Context context) {
@@ -144,22 +219,38 @@ public final class ScheduleWidgetStore {
                     sch.endDate = sObj.optString("endDate", "");
                     sch.status = sObj.optString("status", "past");
                     sch.daysUntilStart = sObj.optLong("daysUntilStart", 0);
+                    sch.activeVariantId = sObj.optString("activeVariantId", "");
 
                     JSONArray blkArr = sObj.optJSONArray("blocks");
                     if (blkArr != null) {
                         for (int j = 0; j < blkArr.length(); j++) {
                             JSONObject bObj = blkArr.optJSONObject(j);
-                            if (bObj == null) continue;
-                            WidgetBlock blk = new WidgetBlock();
-                            blk.dayOfWeek = Math.max(0, Math.min(6, bObj.optInt("dayOfWeek", 0)));
-                            blk.startMin = Math.max(0, Math.min(1410, bObj.optInt("startMin", 480)));
-                            blk.endMin = Math.max(blk.startMin + 15, Math.min(1440, bObj.optInt("endMin", blk.startMin + 60)));
-                            blk.title = bObj.optString("title", "Bloque");
-                            blk.subtitle = bObj.optString("subtitle", "");
-                            blk.room = bObj.optString("room", "");
-                            blk.group = bObj.optString("group", "");
-                            blk.color = bObj.optString("color", "#0084B4");
-                            sch.blocks.add(blk);
+                            if (bObj != null) {
+                                sch.blocks.add(parseWidgetBlock(bObj));
+                            }
+                        }
+                    }
+
+                    JSONArray varArr = sObj.optJSONArray("variants");
+                    if (varArr != null) {
+                        for (int vIdx = 0; vIdx < varArr.length(); vIdx++) {
+                            JSONObject vObj = varArr.optJSONObject(vIdx);
+                            if (vObj == null) continue;
+                            String varId = vObj.optString("id", "");
+                            if (varId.isEmpty()) continue;
+                            WidgetVariant variant = new WidgetVariant();
+                            variant.id = varId;
+                            variant.name = vObj.optString("name", "Variante");
+                            JSONArray vBlkArr = vObj.optJSONArray("blocks");
+                            if (vBlkArr != null) {
+                                for (int bIdx = 0; bIdx < vBlkArr.length(); bIdx++) {
+                                    JSONObject vbObj = vBlkArr.optJSONObject(bIdx);
+                                    if (vbObj != null) {
+                                        variant.blocks.add(parseWidgetBlock(vbObj));
+                                    }
+                                }
+                            }
+                            sch.variants.add(variant);
                         }
                     }
                     snapshot.schedules.add(sch);
@@ -273,8 +364,26 @@ public final class ScheduleWidgetStore {
         WidgetSnapshot snapshot = loadSnapshot(context);
         for (int id : appWidgetIds) {
             String sel = getSelectedScheduleId(context, id);
-            if (sel != null && findAllowedScheduleById(snapshot, sel) == null) {
+            WidgetSchedule found = sel != null ? findAllowedScheduleById(snapshot, sel) : null;
+            if (sel != null && found == null) {
                 setSelectedScheduleId(context, id, null);
+                setSelectedVariantId(context, id, null);
+            } else if (found != null) {
+                String selVar = getSelectedVariantId(context, id);
+                if (selVar != null) {
+                    boolean matchesVariant = false;
+                    if (found.hasVariants()) {
+                        for (WidgetVariant v : found.variants) {
+                            if (selVar.equals(v.id)) {
+                                matchesVariant = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!matchesVariant) {
+                        setSelectedVariantId(context, id, null);
+                    }
+                }
             }
         }
     }

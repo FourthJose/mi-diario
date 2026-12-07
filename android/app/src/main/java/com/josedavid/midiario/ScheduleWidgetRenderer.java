@@ -13,6 +13,8 @@ import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.text.TextPaint;
 import android.text.TextUtils;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -25,6 +27,10 @@ public final class ScheduleWidgetRenderer {
 
     private static final String[] DAYS_SHORT = {"LUN", "MAR", "MIÉ", "JUE", "VIE", "SÁB", "DOM"};
     private static final String[] DAYS_FULL = {"LUNES", "MARTES", "MIÉRCOLES", "JUEVES", "VIERNES", "SÁBADO", "DOMINGO"};
+    private static final String[] MONTHS_ES = {
+        "enero", "febrero", "marzo", "abril", "mayo", "junio",
+        "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"
+    };
     private static final int MAX_BITMAP_SIDE_PX = 960;
 
     private ScheduleWidgetRenderer() {}
@@ -40,6 +46,7 @@ public final class ScheduleWidgetRenderer {
     public static Bitmap render(
             Context context,
             ScheduleWidgetStore.WidgetSchedule schedule,
+            ScheduleWidgetStore.WidgetVariant selectedVariant,
             int weekStartDay,
             int widthDp,
             int heightDp
@@ -79,7 +86,7 @@ public final class ScheduleWidgetRenderer {
         canvas.clipPath(cardPath);
 
         // Cabecera biselada Twitter 2010
-        float headerH = Math.max(28f * pxPerDp, Math.min(36f * pxPerDp, h * 0.22f));
+        float headerH = Math.max(30f * pxPerDp, Math.min(34f * pxPerDp, h * 0.22f));
         Paint hdrPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         hdrPaint.setShader(new LinearGradient(
                 0f, 0f, 0f, headerH,
@@ -94,8 +101,8 @@ public final class ScheduleWidgetRenderer {
         linePaint.setStrokeWidth(Math.max(1f, 1f * pxPerDp));
         canvas.drawLine(0f, headerH, w, headerH, linePaint);
 
-        // Espacio reservado a la derecha para el botón nativo "Cambiar"
-        float rightReserved = 68f * pxPerDp;
+        // Espacio reservado a la derecha para el botón nativo "Cambiar" (18dp alto)
+        float rightReserved = 62f * pxPerDp;
         float leftPad = 10f * pxPerDp;
 
         TextPaint titlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -106,50 +113,112 @@ public final class ScheduleWidgetRenderer {
         float titleY = headerH * 0.5f - (titlePaint.ascent() + titlePaint.descent()) * 0.5f;
         float availTitleW = Math.max(40f * pxPerDp, w - leftPad - rightReserved);
 
-        if ("upcoming".equals(schedule.status)) {
-            String tag = "Próximo";
-            TextPaint tagPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-            tagPaint.setColor(0xFF7A5908);
-            tagPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-            tagPaint.setTextSize(9f * pxPerDp);
-            float tagW = tagPaint.measureText(tag) + 10f * pxPerDp;
-            float tagH = 16f * pxPerDp;
-            if (availTitleW > tagW + 40f * pxPerDp) {
-                float tagX = w - rightReserved - tagW;
-                float tagY = (headerH - tagH) * 0.5f;
-                Paint tagBg = new Paint(Paint.ANTI_ALIAS_FLAG);
-                tagBg.setColor(0xFFFFF1BF);
-                RectF tagRect = new RectF(tagX, tagY, tagX + tagW, tagY + tagH);
-                canvas.drawRoundRect(tagRect, 3f * pxPerDp, 3f * pxPerDp, tagBg);
-                Paint tagBorder = new Paint(Paint.ANTI_ALIAS_FLAG);
-                tagBorder.setStyle(Paint.Style.STROKE);
-                tagBorder.setStrokeWidth(Math.max(1f, 0.8f * pxPerDp));
-                tagBorder.setColor(0xFFDFC066);
-                canvas.drawRoundRect(tagRect, 3f * pxPerDp, 3f * pxPerDp, tagBorder);
-                canvas.drawText(
-                        tag,
-                        tagX + 5f * pxPerDp,
-                        headerH * 0.5f - (tagPaint.ascent() + tagPaint.descent()) * 0.5f,
-                        tagPaint
-                );
-                availTitleW -= (tagW + 6f * pxPerDp);
-            }
-        }
+        String baseName = schedule.name != null ? schedule.name : "Horario";
+        String fullTitle = (selectedVariant != null && selectedVariant.name != null && !selectedVariant.name.isEmpty())
+                ? baseName + " · " + selectedVariant.name
+                : baseName;
 
         CharSequence ellipsizedTitle = TextUtils.ellipsize(
-                schedule.name != null ? schedule.name : "Horario",
+                fullTitle,
                 titlePaint,
                 availTitleW,
                 TextUtils.TruncateAt.END
         );
         canvas.drawText(ellipsizedTitle, 0, ellipsizedTitle.length(), leftPad, titleY, titlePaint);
 
+        // Barrita delgada de "Horario próximo." debajo del título cuando aplica
+        boolean isUpcoming = "upcoming".equals(schedule.status);
+        float upcomingBarH = isUpcoming ? 17f * pxPerDp : 0f;
+        if (isUpcoming) {
+            float barTop = headerH;
+            float barBottom = headerH + upcomingBarH;
+
+            Paint upBg = new Paint();
+            upBg.setColor(0xFFFFF8DF);
+            canvas.drawRect(0f, barTop, w, barBottom, upBg);
+
+            Paint upLine = new Paint(Paint.ANTI_ALIAS_FLAG);
+            upLine.setColor(0xFFE5CE82);
+            upLine.setStrokeWidth(Math.max(1f, 0.9f * pxPerDp));
+            canvas.drawLine(0f, barBottom, w, barBottom, upLine);
+
+            // Símbolo vectorial de calendario en #B07D12
+            float iconSize = 8.5f * pxPerDp;
+            float iconX = leftPad;
+            float iconY = barTop + (upcomingBarH - iconSize) * 0.5f + 0.4f * pxPerDp;
+            Paint iconStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+            iconStroke.setStyle(Paint.Style.STROKE);
+            iconStroke.setStrokeWidth(Math.max(1f, 1.0f * pxPerDp));
+            iconStroke.setColor(0xFFB07D12);
+            RectF calRect = new RectF(iconX, iconY + 1.2f * pxPerDp, iconX + iconSize, iconY + iconSize);
+            canvas.drawRoundRect(calRect, 1.4f * pxPerDp, 1.4f * pxPerDp, iconStroke);
+            canvas.drawLine(iconX, iconY + 3.6f * pxPerDp, iconX + iconSize, iconY + 3.6f * pxPerDp, iconStroke);
+            canvas.drawLine(iconX + iconSize * 0.30f, iconY, iconX + iconSize * 0.30f, iconY + 2.0f * pxPerDp, iconStroke);
+            canvas.drawLine(iconX + iconSize * 0.70f, iconY, iconX + iconSize * 0.70f, iconY + 2.0f * pxPerDp, iconStroke);
+
+            long daysUntil = schedule.daysUntilStart;
+            if (daysUntil <= 0) {
+                LocalDate sDate = parseDateSafe(schedule.startDate);
+                LocalDate today = LocalDate.now();
+                if (sDate != null && sDate.isAfter(today)) {
+                    daysUntil = ChronoUnit.DAYS.between(today, sDate);
+                }
+            }
+            if (daysUntil < 1) daysUntil = 1;
+
+            String dayMonthEs = formatDayAndMonthEs(schedule.startDate);
+            String boldPart = "Horario próximo.";
+            String normalPart = " Este horario inicia en "
+                    + daysUntil + (daysUntil == 1 ? " día" : " días")
+                    + (dayMonthEs != null ? " (" + dayMonthEs + ")" : "");
+
+            TextPaint upBoldPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+            upBoldPaint.setColor(0xFF7A5908);
+            upBoldPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+            upBoldPaint.setTextSize(8f * pxPerDp);
+
+            TextPaint upNormalPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+            upNormalPaint.setColor(0xFF7A5908);
+            upNormalPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL));
+            upNormalPaint.setTextSize(8f * pxPerDp);
+
+            float textX = iconX + iconSize + 4.5f * pxPerDp;
+            float textY = barTop + upcomingBarH * 0.5f - (upBoldPaint.ascent() + upBoldPaint.descent()) * 0.5f;
+            float boldW = upBoldPaint.measureText(boldPart);
+            float maxTextW = Math.max(20f * pxPerDp, w - textX - leftPad);
+
+            if (boldW >= maxTextW) {
+                CharSequence fitBold = TextUtils.ellipsize(boldPart, upBoldPaint, maxTextW, TextUtils.TruncateAt.END);
+                canvas.drawText(fitBold, 0, fitBold.length(), textX, textY, upBoldPaint);
+            } else {
+                canvas.drawText(boldPart, textX, textY, upBoldPaint);
+                CharSequence fitNorm = TextUtils.ellipsize(
+                        normalPart,
+                        upNormalPaint,
+                        Math.max(10f * pxPerDp, maxTextW - boldW),
+                        TextUtils.TruncateAt.END
+                );
+                canvas.drawText(fitNorm, 0, fitNorm.length(), textX + boldW, textY, upNormalPaint);
+            }
+        }
+        float topContentY = headerH + upcomingBarH;
+
+        // Filtrar bloques de la variante elegida evaluando alternancias para la semana actual
+        List<ScheduleWidgetStore.WidgetBlock> sourceBlocks =
+                selectedVariant != null ? selectedVariant.blocks : schedule.blocks;
+        List<ScheduleWidgetStore.WidgetBlock> activeBlocks = filterBlocksForCurrentWeek(
+                sourceBlocks,
+                schedule.startDate,
+                schedule.endDate,
+                weekStartDay
+        );
+
         // Agrupar bloques por día canónico (0=Lunes .. 6=Domingo)
         List<List<ScheduleWidgetStore.WidgetBlock>> rawByDay = new ArrayList<>(7);
         for (int i = 0; i < 7; i++) {
             rawByDay.add(new ArrayList<>());
         }
-        for (ScheduleWidgetStore.WidgetBlock blk : schedule.blocks) {
+        for (ScheduleWidgetStore.WidgetBlock blk : activeBlocks) {
             int d = Math.max(0, Math.min(6, blk.dayOfWeek));
             rawByDay.get(d).add(blk);
         }
@@ -171,7 +240,7 @@ public final class ScheduleWidgetRenderer {
             canvas.drawText(
                     "Este horario aún no tiene bloques.",
                     w * 0.5f,
-                    headerH + (h - headerH) * 0.5f,
+                    topContentY + (h - topContentY) * 0.5f,
                     emptyPaint
             );
             canvas.restore();
@@ -182,7 +251,7 @@ public final class ScheduleWidgetRenderer {
         // Rango horario autoajustado
         int minStart = Integer.MAX_VALUE;
         int maxEnd = Integer.MIN_VALUE;
-        for (ScheduleWidgetStore.WidgetBlock blk : schedule.blocks) {
+        for (ScheduleWidgetStore.WidgetBlock blk : activeBlocks) {
             minStart = Math.min(minStart, Math.max(0, blk.startMin));
             maxEnd = Math.max(maxEnd, Math.min(1440, Math.max(blk.startMin + 30, blk.endMin)));
         }
@@ -200,22 +269,29 @@ public final class ScheduleWidgetRenderer {
         int totalMinutes = Math.max(60, endMin - startMin);
         int totalSlots = Math.max(2, Math.round(totalMinutes / 30f));
 
+        TextPaint axisPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        axisPaint.setColor(0xFF445566);
+        axisPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+        axisPaint.setTextSize(8f * pxPerDp);
+        axisPaint.setTextAlign(Paint.Align.RIGHT);
+
         // Fila de días
         float colHeaderH = Math.max(18f * pxPerDp, 22f * pxPerDp);
-        float timeColW = Math.max(30f * pxPerDp, Math.min(42f * pxPerDp, w * 0.14f));
+        float measuredHourW = axisPaint.measureText("12 PM");
+        float timeColW = Math.max(measuredHourW + 8f * pxPerDp, Math.min(48f * pxPerDp, w * 0.16f));
         float gridLeft = timeColW;
         float gridW = w - gridLeft;
         float dayColW = gridW / activeDays.size();
 
         Paint colHdrPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         colHdrPaint.setShader(new LinearGradient(
-                0f, headerH, 0f, headerH + colHeaderH,
+                0f, topContentY, 0f, topContentY + colHeaderH,
                 new int[]{0xFFF4FAFD, 0xFFE5F1F8},
                 null,
                 Shader.TileMode.CLAMP
         ));
-        canvas.drawRect(0f, headerH, w, headerH + colHeaderH, colHdrPaint);
-        canvas.drawLine(0f, headerH + colHeaderH, w, headerH + colHeaderH, linePaint);
+        canvas.drawRect(0f, topContentY, w, topContentY + colHeaderH, colHdrPaint);
+        canvas.drawLine(0f, topContentY + colHeaderH, w, topContentY + colHeaderH, linePaint);
 
         TextPaint colTextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         colTextPaint.setColor(0xFF222222);
@@ -229,7 +305,7 @@ public final class ScheduleWidgetRenderer {
         timeHdrPaint.setTextSize(8.5f * pxPerDp);
         timeHdrPaint.setTextAlign(Paint.Align.CENTER);
 
-        float colTextY = headerH + colHeaderH * 0.5f - (colTextPaint.ascent() + colTextPaint.descent()) * 0.5f;
+        float colTextY = topContentY + colHeaderH * 0.5f - (colTextPaint.ascent() + colTextPaint.descent()) * 0.5f;
         canvas.drawText("HORA", timeColW * 0.5f, colTextY, timeHdrPaint);
 
         Paint vSepPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -239,13 +315,13 @@ public final class ScheduleWidgetRenderer {
         for (int i = 0; i < activeDays.size(); i++) {
             int dow = activeDays.get(i);
             float cx = gridLeft + i * dayColW;
-            canvas.drawLine(cx, headerH, cx, h, vSepPaint);
+            canvas.drawLine(cx, topContentY, cx, h, vSepPaint);
             String label = dayColW >= 78f * pxPerDp ? DAYS_FULL[dow] : DAYS_SHORT[dow];
             canvas.drawText(label, cx + dayColW * 0.5f, colTextY, colTextPaint);
         }
 
         // Cuerpo horario
-        float bodyTop = headerH + colHeaderH;
+        float bodyTop = topContentY + colHeaderH;
         float bodyH = Math.max(40f * pxPerDp, h - bodyTop);
         float slotH = bodyH / totalSlots;
 
@@ -262,12 +338,6 @@ public final class ScheduleWidgetRenderer {
         halfLinePaint.setColor(0xFFEEF4F8);
         halfLinePaint.setStrokeWidth(Math.max(1f, 0.7f * pxPerDp));
         halfLinePaint.setPathEffect(new DashPathEffect(new float[]{3f * pxPerDp, 3f * pxPerDp}, 0f));
-
-        TextPaint axisPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-        axisPaint.setColor(0xFF445566);
-        axisPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-        axisPaint.setTextSize(8.2f * pxPerDp);
-        axisPaint.setTextAlign(Paint.Align.RIGHT);
 
         float hourPx = slotH * 2f;
         int hourStep = hourPx < 13f * pxPerDp ? 3 : (hourPx < 22f * pxPerDp ? 2 : 1);
@@ -369,10 +439,14 @@ public final class ScheduleWidgetRenderer {
 
                 canvas.restore();
 
+                boolean isVariable = entry.block.altMode != null && !entry.block.altMode.isEmpty();
                 Paint blkBorder = new Paint(Paint.ANTI_ALIAS_FLAG);
                 blkBorder.setStyle(Paint.Style.STROKE);
-                blkBorder.setStrokeWidth(Math.max(1f, 0.8f * pxPerDp));
-                blkBorder.setColor(0x45000000);
+                blkBorder.setStrokeWidth(Math.max(1f, (isVariable ? 1.0f : 0.8f) * pxPerDp));
+                blkBorder.setColor(isVariable ? 0x62000000 : 0x45000000);
+                if (isVariable) {
+                    blkBorder.setPathEffect(new DashPathEffect(new float[]{3.5f * pxPerDp, 2.5f * pxPerDp}, 0f));
+                }
                 canvas.drawPath(bPath, blkBorder);
             }
         }
@@ -392,11 +466,82 @@ public final class ScheduleWidgetRenderer {
 
     private static String formatCompactHour(int minutes) {
         int clamped = Math.max(0, Math.min(1440, minutes));
-        if (clamped == 1440) return "12a";
+        if (clamped == 1440) return "12 AM";
         int h24 = clamped / 60;
-        String suffix = h24 >= 12 ? "p" : "a";
+        String suffix = h24 >= 12 ? " PM" : " AM";
         int h12 = h24 % 12 == 0 ? 12 : h24 % 12;
         return h12 + suffix;
+    }
+
+    private static LocalDate parseDateSafe(String iso) {
+        if (iso == null || iso.trim().length() != 10) return null;
+        try {
+            return LocalDate.parse(iso.trim());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String formatDayAndMonthEs(String iso) {
+        LocalDate d = parseDateSafe(iso);
+        if (d == null) return null;
+        int mIdx = d.getMonthValue() - 1;
+        if (mIdx < 0 || mIdx >= MONTHS_ES.length) return null;
+        return d.getDayOfMonth() + " de " + MONTHS_ES[mIdx];
+    }
+
+    private static int computePeriodWeekNumber(
+            LocalDate today,
+            String startDateIso,
+            String endDateIso,
+            int weekStartDay
+    ) {
+        LocalDate start = parseDateSafe(startDateIso);
+        LocalDate end = parseDateSafe(endDateIso);
+        if (start == null || end == null || start.isAfter(end)) return 1;
+        if (today.isBefore(start) || today.isAfter(end)) return 1;
+        int normStart = ((weekStartDay % 7) + 7) % 7;
+        int startDow = (start.getDayOfWeek().getValue() + 6) % 7;
+        int offset = (startDow - normStart + 7) % 7;
+        LocalDate firstAnchor = start.minusDays(offset);
+        long diffDays = ChronoUnit.DAYS.between(firstAnchor, today);
+        return Math.max(1, (int) (diffDays / 7L) + 1);
+    }
+
+    private static List<ScheduleWidgetStore.WidgetBlock> filterBlocksForCurrentWeek(
+            List<ScheduleWidgetStore.WidgetBlock> sourceBlocks,
+            String startDateIso,
+            String endDateIso,
+            int weekStartDay
+    ) {
+        if (sourceBlocks == null || sourceBlocks.isEmpty()) return Collections.emptyList();
+        int currentWeek = computePeriodWeekNumber(
+                LocalDate.now(),
+                startDateIso,
+                endDateIso,
+                weekStartDay
+        );
+        List<ScheduleWidgetStore.WidgetBlock> out = new ArrayList<>();
+        for (ScheduleWidgetStore.WidgetBlock blk : sourceBlocks) {
+            if (blk == null) continue;
+            String mode = blk.altMode != null ? blk.altMode : "";
+            if (mode.isEmpty() || "overlap".equals(mode)) {
+                out.add(blk);
+            } else if ("interleaved".equals(mode)) {
+                boolean wantPrimary = (currentWeek % 2) == 1;
+                if ((wantPrimary && "A".equals(blk.altSide)) || (!wantPrimary && "B".equals(blk.altSide))) {
+                    out.add(blk);
+                }
+            } else if ("specific_weeks".equals(mode)) {
+                boolean useSecondary = blk.altWeeks != null && blk.altWeeks.contains(currentWeek);
+                if ((useSecondary && "B".equals(blk.altSide)) || (!useSecondary && "A".equals(blk.altSide))) {
+                    out.add(blk);
+                }
+            } else {
+                out.add(blk);
+            }
+        }
+        return out;
     }
 
     private static int parseColorSafe(String hex) {
