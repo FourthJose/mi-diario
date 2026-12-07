@@ -508,9 +508,7 @@ export function buildMonthCalendarWeeks(year, month, todayIso = getTodayIso(), w
 }
 
 export function formatRoomTag(room) {
-  const clean = String(room || '').trim();
-  if (!clean) return '';
-  return /^sal[oó]n\b/i.test(clean) ? clean : `Salón ${clean}`;
+  return String(room || '').trim();
 }
 
 export function formatGroupTag(group) {

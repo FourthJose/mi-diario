@@ -297,21 +297,10 @@ export async function exportScheduleToPng(schedule, { weekStartDay = 0 } = {}) {
   ctx.fill();
   ctx.restore();
 
-  // Segmento izquierdo azul glossy (.tw-btn-primary) y segmento derecho plateado (.tw-btn-secondary)
+  // Ambos segmentos con estilo plateado biselado (.tw-btn-secondary)
   ctx.save();
   drawRoundedRectPath(ctx, badgeX, badgeY, badgeW, badgeH, 4);
   ctx.clip();
-
-  const blueGrad = ctx.createLinearGradient(0, badgeY, 0, badgeY + badgeH);
-  blueGrad.addColorStop(0, '#48C6F5');
-  blueGrad.addColorStop(0.5, '#24AEE8');
-  blueGrad.addColorStop(0.51, '#109AD8');
-  blueGrad.addColorStop(1, '#0585C4');
-  ctx.fillStyle = blueGrad;
-  ctx.fillRect(badgeX, badgeY, leftSegW, badgeH);
-
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
-  ctx.fillRect(badgeX, badgeY + 1, leftSegW, 1);
 
   const silverGrad = ctx.createLinearGradient(0, badgeY, 0, badgeY + badgeH);
   silverGrad.addColorStop(0, '#FFFFFF');
@@ -319,40 +308,34 @@ export async function exportScheduleToPng(schedule, { weekStartDay = 0 } = {}) {
   silverGrad.addColorStop(0.51, '#E7E7E7');
   silverGrad.addColorStop(1, '#DCDCDC');
   ctx.fillStyle = silverGrad;
-  ctx.fillRect(badgeX + leftSegW, badgeY, rightSegW, badgeH);
+  ctx.fillRect(badgeX, badgeY, badgeW, badgeH);
 
   ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(badgeX + leftSegW, badgeY + 1, rightSegW, 1);
+  ctx.fillRect(badgeX, badgeY + 1, badgeW, 1);
   ctx.restore();
 
-  // Borde azul al segmento izquierdo + borde gris y divisor al derecho
+  // Borde exterior gris y línea divisoria vertical entre ambos segmentos
   ctx.save();
   drawRoundedRectPath(ctx, badgeX + 0.5, badgeY + 0.5, badgeW - 1, badgeH - 1, 4);
   ctx.strokeStyle = '#B4C4CE';
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  ctx.strokeStyle = '#0573B0';
   ctx.beginPath();
-  ctx.moveTo(badgeX + leftSegW + 0.5, badgeY + 0.5);
-  ctx.lineTo(badgeX + 4, badgeY + 0.5);
-  ctx.quadraticCurveTo(badgeX + 0.5, badgeY + 0.5, badgeX + 0.5, badgeY + 4);
-  ctx.lineTo(badgeX + 0.5, badgeY + badgeH - 4);
-  ctx.quadraticCurveTo(badgeX + 0.5, badgeY + badgeH - 0.5, badgeX + 4, badgeY + badgeH - 0.5);
-  ctx.lineTo(badgeX + leftSegW + 0.5, badgeY + badgeH - 0.5);
-  ctx.closePath();
+  ctx.moveTo(badgeX + leftSegW + 0.5, badgeY + 1);
+  ctx.lineTo(badgeX + leftSegW + 0.5, badgeY + badgeH - 1);
   ctx.stroke();
   ctx.restore();
 
-  // Texto grabado de ambos segmentos
+  // Texto grabado de ambos segmentos con el mismo estilo
   ctx.save();
   ctx.font = `700 11.5px ${fontFamily}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
-  ctx.fillText(daysText, badgeX + leftSegW / 2, badgeY + badgeH / 2 - 0.5);
   ctx.fillStyle = '#FFFFFF';
+  ctx.fillText(daysText, badgeX + leftSegW / 2, badgeY + badgeH / 2 + 1.5);
+  ctx.fillStyle = '#333333';
   ctx.fillText(daysText, badgeX + leftSegW / 2, badgeY + badgeH / 2 + 0.5);
 
   ctx.fillStyle = '#FFFFFF';

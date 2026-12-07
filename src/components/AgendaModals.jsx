@@ -796,13 +796,13 @@ export function ScheduleBlockModal({
                       <div className="col-span-2 sm:col-span-3 flex items-end gap-1.5">
                         <div className="flex-1 min-w-0">
                           <label className="block text-[10px] font-bold text-[#556677] mb-0.5">
-                            Salón (opcional)
+                            Ubicación / Salón (opcional)
                           </label>
                           <input
                             type="text"
                             value={sl.room}
                             onChange={(e) => handleUpdateSlot(sl.id, { room: e.target.value })}
-                            placeholder="Ej. 2.4A"
+                            placeholder="Ej. Salón 2.4A, Lab 3, Auditorio..."
                             className="tw-input w-full px-2 py-1.5 text-xs font-medium bg-white"
                           />
                         </div>
@@ -1517,7 +1517,7 @@ export function AgendaItemDetailModal({
                 <div className="flex items-center gap-2 text-[#445566]">
                   <MapPin size={14} className="text-[#0084B4] shrink-0" />
                   <span>
-                    Salón: <strong>{entry.room}</strong>
+                    Ubicación: <strong>{entry.room}</strong>
                   </span>
                 </div>
               )}
