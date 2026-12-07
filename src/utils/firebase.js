@@ -51,9 +51,11 @@ export const OWNER_EMAIL = (
   .trim()
   .toLowerCase();
 
-export const GOOGLE_WEB_CLIENT_ID = resolveEnv(
-  typeof import.meta.env !== 'undefined' ? import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID : undefined,
-  'VITE_GOOGLE_WEB_CLIENT_ID'
+export const GOOGLE_WEB_CLIENT_ID = String(
+  resolveEnv(
+    typeof import.meta.env !== 'undefined' ? import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID : undefined,
+    'VITE_GOOGLE_WEB_CLIENT_ID'
+  ) || ''
 ).trim();
 
 const REQUIRED_KEYS = ['apiKey', 'projectId', 'appId'];
