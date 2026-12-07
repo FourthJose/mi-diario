@@ -44,7 +44,17 @@ jobs:
           SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager -type f 2>/dev/null | head -n 1)"
           if [ -n "$SDKMANAGER" ]; then
             yes | "$SDKMANAGER" --licenses > /dev/null || true
-            "$SDKMANAGER" "platform-tools" "platforms;android-37"
+            "$SDKMANAGER" "cmdline-tools;latest" || true
+            if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+              SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+              yes | "$SDKMANAGER" --licenses > /dev/null || true
+            fi
+            PLATFORM_PKG="$("$SDKMANAGER" --list 2>/dev/null | grep -oE 'platforms;android-37(\.[0-9]+)?' | sort -V | tail -n 1 || true)"
+            if [ -n "$PLATFORM_PKG" ]; then
+              "$SDKMANAGER" "platform-tools" "$PLATFORM_PKG"
+            else
+              "$SDKMANAGER" "platform-tools"
+            fi
           fi
 
       - name: Install dependencies
