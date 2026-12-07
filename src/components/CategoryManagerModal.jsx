@@ -4,15 +4,15 @@ import { X, Save, Plus, Trash2 } from 'lucide-react';
 export default function CategoryManagerModal({
   open,
   categories = [],
-  events = [],
+  occurrences = [],
   items = null,
-  itemLabelSingular = 'evento',
-  itemLabelPlural = 'eventos',
+  itemLabelSingular = 'acontecimiento',
+  itemLabelPlural = 'acontecimientos',
   title = 'Gestionar categorías',
   onSave,
   onDiscard
 }) {
-  const usageItems = items ?? events;
+  const usageItems = items ?? occurrences;
   const [drafts, setDrafts] = useState([]);
   const [newName, setNewName] = useState('');
   const [newColor, setNewColor] = useState('#0084B4');

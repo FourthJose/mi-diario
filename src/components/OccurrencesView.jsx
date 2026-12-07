@@ -9,31 +9,35 @@ import {
   Tags,
   Clock
 } from 'lucide-react';
-import { DEFAULT_EVENT_CATEGORIES, getCategoryBadgeStyle, getHappinessMeta } from '../utils/constants';
+import {
+  DEFAULT_OCCURRENCE_CATEGORIES,
+  getCategoryBadgeStyle,
+  getHappinessMeta
+} from '../utils/constants';
 import {
   compareNullableValues,
   compareYearMonth,
   formatMonthLong,
   getCreatedTimestamp,
   getModifiedTimestamp,
-  isEventFuture,
-  isEventUpcomingSoon,
-  matchesFutureEventFilter,
+  isOccurrenceFuture,
+  isOccurrenceUpcomingSoon,
+  matchesFutureOccurrenceFilter,
   normalizeYearMonth
 } from '../utils/dates';
 import { stripHtmlToText } from '../utils/html';
 import SmartEllipsis from './SmartEllipsis';
 
-export default function EventsView({
-  events = [],
+export default function OccurrencesView({
+  occurrences = [],
   ratings = [],
-  categories = DEFAULT_EVENT_CATEGORIES,
+  categories = DEFAULT_OCCURRENCE_CATEGORIES,
   editMode = false,
   onManageCategories,
   onViewDate,
-  onCreateEvent,
-  onEditEvent,
-  onDeleteEvent
+  onCreateOccurrence,
+  onEditOccurrence,
+  onDeleteOccurrence
 }) {
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
@@ -48,28 +52,28 @@ export default function EventsView({
     return map;
   }, [ratings]);
 
-  const upcomingSoonEvents = useMemo(
+  const upcomingSoonOccurrences = useMemo(
     () =>
-      events
-        .filter((ev) => isEventUpcomingSoon(ev))
+      occurrences
+        .filter((occ) => isOccurrenceUpcomingSoon(occ))
         .sort((a, b) => compareYearMonth(a.date, b.date)),
-    [events]
+    [occurrences]
   );
 
-  const filteredEvents = useMemo(() => {
+  const filteredOccurrences = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return events
-      .filter((ev) => {
-        if (categoryFilter !== 'all' && ev.category !== categoryFilter) return false;
-        if (!matchesFutureEventFilter(ev, futureFilter)) return false;
+    return occurrences
+      .filter((occ) => {
+        if (categoryFilter !== 'all' && occ.category !== categoryFilter) return false;
+        if (!matchesFutureOccurrenceFilter(occ, futureFilter)) return false;
         if (!q) return true;
-        const activeDesc = isEventFuture(ev) ? ev.futureDescription : ev.description;
+        const activeDesc = isOccurrenceFuture(occ) ? occ.futureDescription : occ.description;
         const plain = stripHtmlToText(activeDesc).toLowerCase();
         return (
-          ev.title.toLowerCase().includes(q) ||
+          occ.title.toLowerCase().includes(q) ||
           plain.includes(q) ||
-          normalizeYearMonth(ev.date).includes(q) ||
-          formatMonthLong(ev.date).toLowerCase().includes(q)
+          normalizeYearMonth(occ.date).includes(q) ||
+          formatMonthLong(occ.date).toLowerCase().includes(q)
         );
       })
       .sort((a, b) => {
@@ -96,7 +100,7 @@ export default function EventsView({
         }
         return 0;
       });
-  }, [events, query, categoryFilter, futureFilter, sortBy]);
+  }, [occurrences, query, categoryFilter, futureFilter, sortBy]);
 
   return (
     <section className="tw-card overflow-hidden">
@@ -104,7 +108,7 @@ export default function EventsView({
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h2 className="tw-emboss text-[16px] font-bold text-[#222222]">
-              Eventos ({filteredEvents.length})
+              Acontecimientos ({filteredOccurrences.length})
             </h2>
             <p className="text-xs text-[#667788]">
               {editMode
@@ -126,11 +130,11 @@ export default function EventsView({
               )}
               <button
                 type="button"
-                onClick={onCreateEvent}
+                onClick={onCreateOccurrence}
                 className="tw-btn-primary inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 text-xs font-bold cursor-pointer"
               >
                 <Plus size={14} />
-                <span>Crear evento</span>
+                <span>Crear acontecimiento</span>
               </button>
             </div>
           )}
@@ -169,22 +173,22 @@ export default function EventsView({
             <select
               value={futureFilter}
               onChange={(e) => setFutureFilter(e.target.value)}
-              aria-label="Filtrar eventos futuros"
+              aria-label="Filtrar acontecimientos futuros"
               className="tw-input px-3 py-1.5 text-xs font-bold text-[#333333] cursor-pointer"
             >
-              <option value="none">Sin eventos futuros</option>
-              <option value="upcoming">Eventos próximos</option>
+              <option value="none">Sin acontecimientos futuros</option>
+              <option value="upcoming">Acontecimientos próximos</option>
               <option value="12m">Próximos 12 meses</option>
               <option value="this_year">Este año</option>
               <option value="next_year">Próximo año</option>
               <option value="this_decade">Esta década</option>
-              <option value="all">Todos los eventos futuros</option>
+              <option value="all">Todos los acontecimientos futuros</option>
             </select>
 
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value)}
-              aria-label="Ordenar eventos"
+              aria-label="Ordenar acontecimientos"
               className="tw-input px-3 py-1.5 text-xs font-bold text-[#333333] cursor-pointer"
             >
               <option value="date_desc">Más reciente a más antiguo</option>
@@ -199,24 +203,24 @@ export default function EventsView({
         </div>
       </div>
 
-      {upcomingSoonEvents.length > 0 && (
+      {upcomingSoonOccurrences.length > 0 && (
         <div className="tw-soon-banner px-4 sm:px-5 py-2.5 flex flex-wrap items-center gap-2 text-xs text-[#6B4300]">
           <span className="inline-flex items-center gap-1.5 font-bold leading-none">
             <Clock size={14} className="text-[#9E6500] shrink-0" />
             <span className="leading-none translate-y-[0.5px]">Próximo a suceder:</span>
           </span>
           <div className="flex flex-wrap items-center gap-1.5">
-            {upcomingSoonEvents.map((ev) => {
-              const norm = normalizeYearMonth(ev.date);
+            {upcomingSoonOccurrences.map((occ) => {
+              const norm = normalizeYearMonth(occ.date);
               return (
                 <button
-                  key={ev.id}
+                  key={occ.id}
                   type="button"
                   onClick={() => onViewDate(norm)}
                   className="tw-soon-badge inline-flex items-center justify-center gap-1 px-2 py-1 rounded-[3px] text-[11px] leading-none font-bold hover:brightness-95 cursor-pointer"
                 >
                   <span className="leading-none translate-y-[0.5px]">
-                    {ev.title}{' '}
+                    {occ.title}{' '}
                     <span className="opacity-75">({formatMonthLong(norm)})</span>
                   </span>
                 </button>
@@ -226,33 +230,33 @@ export default function EventsView({
         </div>
       )}
 
-      {filteredEvents.length === 0 ? (
+      {filteredOccurrences.length === 0 ? (
         <div className="p-12 text-center bg-white">
           <p className="text-sm font-medium text-[#777777]">
-            No se encontraron eventos con los filtros actuales.
+            No se encontraron acontecimientos con los filtros actuales.
           </p>
         </div>
       ) : (
         <div className="divide-y divide-[#DDE9F0] bg-white">
-          {filteredEvents.map((ev) => {
-            const normDate = normalizeYearMonth(ev.date);
+          {filteredOccurrences.map((occ) => {
+            const normDate = normalizeYearMonth(occ.date);
             const monthRating = ratingsMap.get(normDate);
             const meta = monthRating !== undefined ? getHappinessMeta(monthRating) : null;
-            const future = isEventFuture(ev);
-            const upcomingSoon = isEventUpcomingSoon(ev);
-            const excerpt = stripHtmlToText(future ? ev.futureDescription : ev.description);
-            const imgs = Array.isArray(ev.images) ? ev.images : [];
+            const future = isOccurrenceFuture(occ);
+            const upcomingSoon = isOccurrenceUpcomingSoon(occ);
+            const excerpt = stripHtmlToText(future ? occ.futureDescription : occ.description);
+            const imgs = Array.isArray(occ.images) ? occ.images : [];
 
             return (
               <article
-                key={ev.id}
+                key={occ.id}
                 className={`flex transition-colors ${
                   future ? 'bg-[#F6FBFE] hover:bg-[#ECF6FC]' : 'hover:bg-[#F2F9FC]'
                 }`}
               >
                 <div
                   className={`w-1.5 shrink-0 ${future ? 'tw-future-stripe' : ''}`}
-                  style={{ backgroundColor: ev.color || '#0084B4' }}
+                  style={{ backgroundColor: occ.color || '#0084B4' }}
                 />
                 <div className="flex-1 px-4 sm:px-5 py-4 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                   <div className="min-w-0 flex-1">
@@ -264,18 +268,18 @@ export default function EventsView({
                       >
                         {formatMonthLong(normDate)}
                       </button>
-                      {ev.category && (
+                      {occ.category && (
                         <span
-                          style={getCategoryBadgeStyle(ev.color || '#0084B4')}
+                          style={getCategoryBadgeStyle(occ.color || '#0084B4')}
                           className="inline-flex items-center px-2 py-1 rounded-[3px] text-[11px] leading-none font-bold border"
                         >
-                          {ev.category}
+                          {occ.category}
                         </span>
                       )}
                       {future && (
                         <span className="tw-future-badge inline-flex items-center justify-center gap-1 px-2 py-1 rounded-[3px] text-[11px] leading-none font-bold">
                           <Clock size={11} className="shrink-0" />
-                          <span className="leading-none translate-y-[0.5px]">Evento futuro</span>
+                          <span className="leading-none translate-y-[0.5px]">Acontecimiento futuro</span>
                         </span>
                       )}
                       {upcomingSoon && (
@@ -289,20 +293,20 @@ export default function EventsView({
                           {monthRating.toFixed(2)} / 10
                         </span>
                       )}
-                      {(ev.hasBeenEdited
-                        ? ev.edited_date || ev.created_date
-                        : ev.created_date || ev.edited_date) && (
+                      {(occ.hasBeenEdited
+                        ? occ.edited_date || occ.created_date
+                        : occ.created_date || occ.edited_date) && (
                         <span className="text-[11px] text-[#999999]">
                           ·{' '}
-                          {ev.hasBeenEdited
-                            ? `Editado el ${ev.edited_date || ev.created_date}`
-                            : `Creado el ${ev.created_date || ev.edited_date}`}
+                          {occ.hasBeenEdited
+                            ? `Editado el ${occ.edited_date || occ.created_date}`
+                            : `Creado el ${occ.created_date || occ.edited_date}`}
                         </span>
                       )}
                     </div>
 
                     <h3 className="text-[15px] font-bold text-[#222222] leading-snug">
-                      {ev.title}
+                      {occ.title}
                     </h3>
 
                     {future ? (
@@ -356,7 +360,7 @@ export default function EventsView({
                       <>
                         <button
                           type="button"
-                          onClick={() => onEditEvent(ev)}
+                          onClick={() => onEditOccurrence(occ)}
                           className="tw-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold cursor-pointer"
                         >
                           <Pencil size={12} />
@@ -364,7 +368,7 @@ export default function EventsView({
                         </button>
                         <button
                           type="button"
-                          onClick={() => onDeleteEvent(ev)}
+                          onClick={() => onDeleteOccurrence(occ)}
                           className="tw-btn-danger inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold cursor-pointer"
                         >
                           <Trash2 size={12} />

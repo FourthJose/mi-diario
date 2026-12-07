@@ -20,7 +20,8 @@ import {
   RefreshCw,
   Pencil,
   UserPlus,
-  UserMinus
+  UserMinus,
+  CalendarClock
 } from 'lucide-react';
 import ImageCropperModal from './ImageCropperModal';
 import {
@@ -30,6 +31,8 @@ import {
   changeUsername,
   demoteAdminToUser,
   fetchAllUsersForManagement,
+  getCachedAgendaDefaultView,
+  getCachedAgendaWeekStart,
   getDeviceLimitForRole,
   getUsernameCooldownInfo,
   promoteUserToAdmin,
@@ -37,9 +40,12 @@ import {
   revokeDeviceSession,
   revokeUserApproval,
   saveAdminHierarchyOrder,
+  updateAgendaDefaultView,
+  updateAgendaWeekStart,
   updateProfilePhoto,
   updateUserEditFlags
 } from '../utils/authService';
+import { WEEKDAY_LABELS_LONG } from '../utils/agenda';
 
 function AvatarThumb({ profile, size = 'md' }) {
   const dim = size === 'lg' ? 'w-20 h-20 text-2xl' : 'w-9 h-9 text-xs';
@@ -642,6 +648,121 @@ export default function AccountSettingsModal({
                     </p>
                   )}
                 </form>
+
+                {/* Preferencias de Agenda */}
+                <div className="rounded-[5px] border border-[#D5E2E9] bg-white p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <CalendarClock size={14} className="text-[#0084B4]" />
+                        <h3 className="text-xs font-bold text-[#222222]">
+                          Vista predeterminada de Agenda
+                        </h3>
+                      </div>
+                      <p className="text-[11px] text-[#667788] mt-0.5">
+                        Elige qué pantalla abrir al entrar al módulo de Agenda.
+                      </p>
+                    </div>
+
+                    <div className="tw-segmented">
+                      {[
+                        { id: 'schedule', label: 'Modo Horario' },
+                        { id: 'calendar', label: 'Modo Calendario' }
+                      ].map((opt, idx) => {
+                        const currentView =
+                          profile.agendaDefaultView || getCachedAgendaDefaultView();
+                        const active = currentView === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            disabled={busyActionUid === 'agenda-view'}
+                            onClick={async () => {
+                              if (active) return;
+                              setBusyActionUid('agenda-view');
+                              setError('');
+                              try {
+                                const { agendaDefaultView, updatedAt } =
+                                  await updateAgendaDefaultView(profile.uid, opt.id);
+                                onProfileUpdated({
+                                  ...profile,
+                                  agendaDefaultView,
+                                  updatedAt
+                                });
+                                onShowToast?.(
+                                  `Vista predeterminada de Agenda: ${opt.label}`,
+                                  'success'
+                                );
+                              } catch (err) {
+                                setError(
+                                  err.message || 'No se pudo guardar la preferencia de Agenda.'
+                                );
+                              } finally {
+                                setBusyActionUid(null);
+                              }
+                            }}
+                            className={`px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                              idx > 0 ? 'border-l border-[#B8C4CC]' : ''
+                            } ${active ? 'tw-seg-btn-active' : 'tw-seg-btn'}`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E7EFF4] pt-3">
+                    <div>
+                      <h3 className="text-xs font-bold text-[#222222]">
+                        Inicio de la semana
+                      </h3>
+                      <p className="text-[11px] text-[#667788] mt-0.5">
+                        Define con qué día empiezan las semanas en el calendario, el horario y el conteo de semanas del mes.
+                      </p>
+                    </div>
+
+                    <select
+                      value={
+                        Number.isInteger(profile.agendaWeekStart)
+                          ? profile.agendaWeekStart
+                          : getCachedAgendaWeekStart()
+                      }
+                      disabled={busyActionUid === 'agenda-week-start'}
+                      onChange={async (e) => {
+                        const nextVal = Number(e.target.value);
+                        setBusyActionUid('agenda-week-start');
+                        setError('');
+                        try {
+                          const { agendaWeekStart, updatedAt } =
+                            await updateAgendaWeekStart(profile.uid, nextVal);
+                          onProfileUpdated({
+                            ...profile,
+                            agendaWeekStart,
+                            updatedAt
+                          });
+                          onShowToast?.(
+                            `Inicio de la semana: ${WEEKDAY_LABELS_LONG[agendaWeekStart]}`,
+                            'success'
+                          );
+                        } catch (err) {
+                          setError(
+                            err.message || 'No se pudo guardar el inicio de la semana.'
+                          );
+                        } finally {
+                          setBusyActionUid(null);
+                        }
+                      }}
+                      className="tw-input px-3 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      {WEEKDAY_LABELS_LONG.map((label, idx) => (
+                        <option key={label} value={idx}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
 
                 {/* Permisos y dispositivos conectados */}
                 <div className="rounded-[5px] border border-[#D5E2E9] bg-white p-4 space-y-3">

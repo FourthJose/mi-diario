@@ -10,21 +10,26 @@ import {
   Clock,
   Download
 } from 'lucide-react';
-import { formatMonthLong, isEventFuture, isEventUpcomingSoon, normalizeYearMonth } from '../utils/dates';
+import {
+  formatMonthLong,
+  isOccurrenceFuture,
+  isOccurrenceUpcomingSoon,
+  normalizeYearMonth
+} from '../utils/dates';
 import { getCategoryBadgeStyle, getHappinessMeta } from '../utils/constants';
 import { sanitizeHtml, ensureHtml, stripHtmlToText } from '../utils/html';
 import { downloadImageAsPng } from '../utils/imageCompression';
 import SmartEllipsis from './SmartEllipsis';
 
-export default function EventDetailModal({
+export default function OccurrenceDetailModal({
   selectedDate,
-  events = [],
+  occurrences = [],
   rating,
   editMode = false,
   onClose,
-  onAddEvent,
-  onEditEvent,
-  onDeleteEvent,
+  onAddOccurrence,
+  onEditOccurrence,
+  onDeleteOccurrence,
   onEditRating
 }) {
   const [lightbox, setLightbox] = useState(null);
@@ -92,11 +97,11 @@ export default function EventDetailModal({
               {editMode && (
                 <button
                   type="button"
-                  onClick={() => onAddEvent(normDate)}
+                  onClick={() => onAddOccurrence(normDate)}
                   className="tw-btn-primary inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold cursor-pointer"
                 >
                   <Plus size={14} />
-                  <span>Agregar evento</span>
+                  <span>Agregar acontecimiento</span>
                 </button>
               )}
               <button
@@ -134,32 +139,32 @@ export default function EventDetailModal({
           </div>
 
           <div className="flex-1 overflow-y-auto p-5 space-y-4 bg-white">
-            {events.length === 0 ? (
+            {occurrences.length === 0 ? (
               <div className="text-center py-10 px-4 border border-dashed border-[#C6D9E3] rounded-[5px] bg-[#FAFCFD]">
                 <p className="text-sm font-medium text-[#666666]">
-                  No hay eventos registrados en {formatMonthLong(normDate)}.
+                  No hay acontecimientos registrados en {formatMonthLong(normDate)}.
                 </p>
                 {editMode && (
                   <button
                     type="button"
-                    onClick={() => onAddEvent(normDate)}
+                    onClick={() => onAddOccurrence(normDate)}
                     className="tw-btn-primary mt-3 inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold cursor-pointer"
                   >
                     <Plus size={14} />
-                    <span>Crear primer evento de este mes</span>
+                    <span>Crear primer acontecimiento de este mes</span>
                   </button>
                 )}
               </div>
             ) : (
-              events.map((event) => {
-                const imgs = Array.isArray(event.images) ? event.images : [];
-                const future = isEventFuture(event);
-                const upcomingSoon = isEventUpcomingSoon(event);
-                const hasFutureText = Boolean(stripHtmlToText(event.futureDescription));
+              occurrences.map((occurrence) => {
+                const imgs = Array.isArray(occurrence.images) ? occurrence.images : [];
+                const future = isOccurrenceFuture(occurrence);
+                const upcomingSoon = isOccurrenceUpcomingSoon(occurrence);
+                const hasFutureText = Boolean(stripHtmlToText(occurrence.futureDescription));
 
                 return (
                   <article
-                    key={event.id}
+                    key={occurrence.id}
                     className={`rounded-[5px] overflow-hidden shadow-[0_1px_2px_rgba(0,0,0,0.05)] ${
                       future
                         ? 'border border-dashed border-[#7FB5D4] bg-gradient-to-b from-[#FAFDFE] to-[#F3F9FC]'
@@ -169,24 +174,24 @@ export default function EventDetailModal({
                     <div className="flex">
                       <div
                         className={`w-1.5 shrink-0 ${future ? 'tw-future-stripe' : ''}`}
-                        style={{ backgroundColor: event.color || '#0084B4' }}
+                        style={{ backgroundColor: occurrence.color || '#0084B4' }}
                       />
                       <div className="flex-1 p-4 sm:p-5">
                         <div className="flex flex-wrap items-start justify-between gap-3">
                           <div>
                             <div className="flex flex-wrap items-center gap-2 mb-1">
-                              {event.category && (
+                              {occurrence.category && (
                                 <span
-                                  style={getCategoryBadgeStyle(event.color || '#0084B4')}
+                                  style={getCategoryBadgeStyle(occurrence.color || '#0084B4')}
                                   className="inline-flex items-center text-[11px] leading-none font-bold px-2 py-1 rounded-[3px] border"
                                 >
-                                  {event.category}
+                                  {occurrence.category}
                                 </span>
                               )}
                               {future && (
                                 <span className="tw-future-badge inline-flex items-center justify-center gap-1 text-[11px] leading-none font-bold px-2 py-1 rounded-[3px]">
                                   <Clock size={11} className="shrink-0" />
-                                  <span className="leading-none translate-y-[0.5px]">Evento futuro</span>
+                                  <span className="leading-none translate-y-[0.5px]">Acontecimiento futuro</span>
                                 </span>
                               )}
                               {upcomingSoon && (
@@ -195,15 +200,15 @@ export default function EventDetailModal({
                                   <span className="leading-none translate-y-[0.5px]">Próximo a suceder</span>
                                 </span>
                               )}
-                              {(event.created_date || event.edited_date) && (
+                              {(occurrence.created_date || occurrence.edited_date) && (
                                 <span className="text-[11px] text-[#888888]">
-                                  Creado el {event.created_date || event.edited_date}
-                                  {event.hasBeenEdited && event.edited_date && ` · Editado el ${event.edited_date}`}
+                                  Creado el {occurrence.created_date || occurrence.edited_date}
+                                  {occurrence.hasBeenEdited && occurrence.edited_date && ` · Editado el ${occurrence.edited_date}`}
                                 </span>
                               )}
                             </div>
                             <h3 className="text-[16px] font-bold text-[#222222]">
-                              {event.title}
+                              {occurrence.title}
                             </h3>
                           </div>
 
@@ -211,7 +216,7 @@ export default function EventDetailModal({
                             <div className="flex items-center gap-1.5">
                               <button
                                 type="button"
-                                onClick={() => onEditEvent(event)}
+                                onClick={() => onEditOccurrence(occurrence)}
                                 className="tw-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold cursor-pointer"
                               >
                                 <Pencil size={12} />
@@ -219,7 +224,7 @@ export default function EventDetailModal({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => onDeleteEvent(event)}
+                                onClick={() => onDeleteOccurrence(occurrence)}
                                 className="tw-btn-danger inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold cursor-pointer"
                               >
                                 <Trash2 size={12} />
@@ -239,7 +244,7 @@ export default function EventDetailModal({
                               <div
                                 className="rich-content tw-future-prose"
                                 dangerouslySetInnerHTML={{
-                                  __html: sanitizeHtml(ensureHtml(event.futureDescription))
+                                  __html: sanitizeHtml(ensureHtml(occurrence.futureDescription))
                                 }}
                               />
                             ) : (
@@ -252,7 +257,7 @@ export default function EventDetailModal({
                           <div
                             className="rich-content mt-3.5"
                             dangerouslySetInnerHTML={{
-                              __html: sanitizeHtml(ensureHtml(event.description))
+                              __html: sanitizeHtml(ensureHtml(occurrence.description))
                             }}
                           />
                         )}
@@ -273,7 +278,7 @@ export default function EventDetailModal({
                                   <div className="relative w-full h-full overflow-hidden rounded-[2px] bg-[#F5F8FA]">
                                     <img
                                       src={img.url}
-                                      alt={img.caption || event.title}
+                                      alt={img.caption || occurrence.title}
                                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                                     />
                                     {img.caption && (
@@ -312,7 +317,7 @@ export default function EventDetailModal({
               onClick={() =>
                 downloadImageAsPng(
                   lightbox.images[lightbox.index].url,
-                  lightbox.images[lightbox.index].caption || 'evento'
+                  lightbox.images[lightbox.index].caption || 'acontecimiento'
                 )
               }
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-[4px] bg-white/15 text-white hover:bg-white/25 transition-colors text-xs font-bold cursor-pointer"
@@ -369,7 +374,7 @@ export default function EventDetailModal({
           >
             <img
               src={lightbox.images[lightbox.index].url}
-              alt={lightbox.images[lightbox.index].caption || 'Imagen del evento'}
+              alt={lightbox.images[lightbox.index].caption || 'Imagen del acontecimiento'}
               className="max-h-[78vh] max-w-full rounded-[4px] object-contain shadow-2xl border border-white/15"
             />
             {lightbox.images[lightbox.index].caption && (

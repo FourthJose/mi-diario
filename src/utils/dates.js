@@ -86,13 +86,13 @@ export function hasCrossedMonthMidpoint(ym, now = new Date()) {
   return now.getTime() >= mid.getTime();
 }
 
-export function isEventFuture(event, now = new Date()) {
-  return Boolean(event?.isFuture) && !hasCrossedMonthMidpoint(event?.date, now);
+export function isOccurrenceFuture(occurrence, now = new Date()) {
+  return Boolean(occurrence?.isFuture) && !hasCrossedMonthMidpoint(occurrence?.date, now);
 }
 
-export function isEventUpcomingSoon(event, now = new Date()) {
-  if (!isEventFuture(event, now)) return false;
-  const mid = getMonthMidpointDate(event?.date);
+export function isOccurrenceUpcomingSoon(occurrence, now = new Date()) {
+  if (!isOccurrenceFuture(occurrence, now)) return false;
+  const mid = getMonthMidpointDate(occurrence?.date);
   if (!mid) return false;
   const threshold = new Date(mid.getTime());
   threshold.setMonth(threshold.getMonth() - 2);
@@ -185,21 +185,21 @@ export function compareNullableValues(a, b, direction = 'desc', comparator = (x,
   return direction === 'asc' ? cmp : -cmp;
 }
 
-export function matchesFutureEventFilter(event, filter = 'upcoming', now = new Date()) {
-  if (!isEventFuture(event, now)) return true;
+export function matchesFutureOccurrenceFilter(occurrence, filter = 'upcoming', now = new Date()) {
+  if (!isOccurrenceFuture(occurrence, now)) return true;
   if (filter === 'none') return false;
-  if (filter === 'upcoming') return isEventUpcomingSoon(event, now);
+  if (filter === 'upcoming') return isOccurrenceUpcomingSoon(occurrence, now);
   if (filter === 'all') return true;
 
   if (filter === '12m') {
-    const mid = getMonthMidpointDate(event?.date);
+    const mid = getMonthMidpointDate(occurrence?.date);
     if (!mid) return false;
     const limit = new Date(now.getTime());
     limit.setMonth(limit.getMonth() + 12);
     return mid.getTime() <= limit.getTime();
   }
 
-  const year = Number(normalizeYearMonth(event?.date).slice(0, 4));
+  const year = Number(normalizeYearMonth(occurrence?.date).slice(0, 4));
   if (Number.isNaN(year)) return false;
 
   if (filter === 'this_year') {

@@ -5,7 +5,7 @@ import { compareYearMonth, formatMonthLong, normalizeYearMonth } from '../utils/
 
 export default function RatingsView({
   ratings = [],
-  events = [],
+  occurrences = [],
   editMode = false,
   yearFilter = 'all',
   onYearFilterChange,
@@ -22,14 +22,14 @@ export default function RatingsView({
     return Array.from(set).sort().reverse();
   }, [ratings]);
 
-  const eventCountByDate = useMemo(() => {
+  const occurrenceCountByDate = useMemo(() => {
     const map = new Map();
-    events.forEach((ev) => {
-      const key = normalizeYearMonth(ev.date);
+    occurrences.forEach((occ) => {
+      const key = normalizeYearMonth(occ.date);
       map.set(key, (map.get(key) || 0) + 1);
     });
     return map;
-  }, [events]);
+  }, [occurrences]);
 
   const filteredRatings = useMemo(() => {
     return ratings
@@ -120,7 +120,7 @@ export default function RatingsView({
         <div className="divide-y divide-[#DDE9F0] bg-white">
           {filteredRatings.map((item) => {
             const meta = getHappinessMeta(item.happiness);
-            const evCount = eventCountByDate.get(item.date) || 0;
+            const occCount = occurrenceCountByDate.get(item.date) || 0;
 
             return (
               <div
@@ -162,14 +162,14 @@ export default function RatingsView({
                     type="button"
                     onClick={() => onViewDate(item.date)}
                     className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] text-xs font-bold border transition-colors cursor-pointer ${
-                      evCount > 0
+                      occCount > 0
                         ? 'bg-[#DCEFF9] text-[#006A91] border-[#8EC1DA] hover:bg-[#CBE5F5]'
                         : 'bg-[#F7F9FA] text-[#777777] border-[#D5E2E9] hover:bg-[#EDF3F6]'
                     }`}
                   >
                     <CalendarDays size={12} />
                     <span>
-                      {evCount} {evCount === 1 ? 'evento' : 'eventos'}
+                      {occCount} {occCount === 1 ? 'acontecimiento' : 'acontecimientos'}
                     </span>
                   </button>
 

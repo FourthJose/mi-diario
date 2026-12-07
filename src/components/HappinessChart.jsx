@@ -9,18 +9,18 @@ import {
   Tooltip
 } from 'recharts';
 import { Eye, EyeOff, RotateCcw, Tags } from 'lucide-react';
-import { DEFAULT_EVENT_CATEGORIES, getCategoryBadgeStyle, getHappinessMeta } from '../utils/constants';
+import { DEFAULT_OCCURRENCE_CATEGORIES, getCategoryBadgeStyle, getHappinessMeta } from '../utils/constants';
 import {
   compareYearMonth,
   formatMonthShort,
   getYearsSinceJan2016,
-  isEventFuture,
-  isEventUpcomingSoon,
+  isOccurrenceFuture,
+  isOccurrenceUpcomingSoon,
   normalizeYearMonth
 } from '../utils/dates';
 import SmartEllipsis from './SmartEllipsis';
 
-function getEventDotPosition(idx, total) {
+function getOccurrenceDotPosition(idx, total) {
   const orbitRadius = 5;
   const biRadius = 3.5;
   if (total === 1) return { x: 0, y: 0 };
@@ -38,8 +38,8 @@ function getEventDotPosition(idx, total) {
 
 export default function HappinessChart({
   ratings = [],
-  events = [],
-  categories = DEFAULT_EVENT_CATEGORIES,
+  occurrences = [],
+  categories = DEFAULT_OCCURRENCE_CATEGORIES,
   editMode = false,
   rangeFilter = { type: 'all' },
   onRangeChange,
@@ -70,29 +70,29 @@ export default function HappinessChart({
   const years = useMemo(() => {
     const set = new Set();
     ratings.forEach((r) => set.add(normalizeYearMonth(r.date).slice(0, 4)));
-    events.forEach((e) => {
-      const ym = normalizeYearMonth(e.date);
-      if (!isEventFuture(e) || ratingDateSet.has(ym)) {
+    occurrences.forEach((occ) => {
+      const ym = normalizeYearMonth(occ.date);
+      if (!isOccurrenceFuture(occ) || ratingDateSet.has(ym)) {
         set.add(ym.slice(0, 4));
       }
     });
     return Array.from(set).sort().reverse();
-  }, [ratings, events, ratingDateSet]);
+  }, [ratings, occurrences, ratingDateSet]);
 
-  const filteredEvents = useMemo(() => {
-    if (!selectedCategory) return events;
-    return events.filter((e) => e.category === selectedCategory);
-  }, [events, selectedCategory]);
+  const filteredOccurrences = useMemo(() => {
+    if (!selectedCategory) return occurrences;
+    return occurrences.filter((occ) => occ.category === selectedCategory);
+  }, [occurrences, selectedCategory]);
 
-  const eventsByDate = useMemo(() => {
+  const occurrencesByDate = useMemo(() => {
     const map = new Map();
-    filteredEvents.forEach((ev) => {
-      const key = normalizeYearMonth(ev.date);
+    filteredOccurrences.forEach((occ) => {
+      const key = normalizeYearMonth(occ.date);
       if (!map.has(key)) map.set(key, []);
-      map.get(key).push(ev);
+      map.get(key).push(occ);
     });
     return map;
-  }, [filteredEvents]);
+  }, [filteredOccurrences]);
 
   const chartData = useMemo(() => {
     if (!sortedAllRatings.length) return [];
@@ -140,7 +140,7 @@ export default function HappinessChart({
   const CustomTooltip = ({ active, payload }) => {
     if (!active || !payload || !payload.length) return null;
     const point = payload[0].payload;
-    const dateEvents = eventsByDate.get(point.date) || [];
+    const dateOccurrences = occurrencesByDate.get(point.date) || [];
     const meta = getHappinessMeta(point.happiness);
 
     return (
@@ -158,28 +158,28 @@ export default function HappinessChart({
           <span className="text-xs font-normal text-[#888888]"> / 10</span>
         </p>
 
-        {dateEvents.length > 0 && (
+        {dateOccurrences.length > 0 && (
           <div className="mt-2 pt-2 border-t border-[#E6EFF3] space-y-1">
-            {dateEvents.map((ev) => {
-              const future = isEventFuture(ev);
-              const soon = isEventUpcomingSoon(ev);
+            {dateOccurrences.map((occ) => {
+              const future = isOccurrenceFuture(occ);
+              const soon = isOccurrenceUpcomingSoon(occ);
               return (
-                <div key={ev.id} className="flex items-center gap-2 text-xs text-[#333333]">
+                <div key={occ.id} className="flex items-center gap-2 text-xs text-[#333333]">
                   {future ? (
                     <span
                       className="w-2.5 h-2.5 rounded-full shrink-0 border-2 border-dashed bg-white"
-                      style={{ borderColor: ev.color || '#0084B4' }}
+                      style={{ borderColor: occ.color || '#0084B4' }}
                     />
                   ) : (
                     <span
                       className="w-2.5 h-2.5 rounded-full shrink-0"
-                      style={{ backgroundColor: ev.color || '#0084B4' }}
+                      style={{ backgroundColor: occ.color || '#0084B4' }}
                     />
                   )}
                   <SmartEllipsis
                     as="span"
                     lines={1}
-                    text={ev.title}
+                    text={occ.title}
                     className="font-semibold min-w-0 flex-1"
                   />
                   {soon ? (
@@ -240,15 +240,15 @@ export default function HappinessChart({
       const { cx, cy, payload, index } = props;
       if (!showDots || !payload || cx == null || cy == null) return null;
 
-      const dateEvents = eventsByDate.get(payload.date) || [];
-      if (!dateEvents.length) return null;
+      const dateOccurrences = occurrencesByDate.get(payload.date) || [];
+      if (!dateOccurrences.length) return null;
 
       const baseRadius = 6;
 
       return (
         <g
           key={`dot-${payload.date}`}
-          className="tw-event-dot outline-none select-none"
+          className="tw-occurrence-dot outline-none select-none"
           onMouseEnter={(e) => snapChartToPoint(e, cx, cy, index, payload.happiness)}
           onMouseMove={(e) => {
             e.stopPropagation();
@@ -259,13 +259,13 @@ export default function HappinessChart({
             onSelectDate(payload.date);
           }}
         >
-          {dateEvents.map((ev, idx) => {
-            const pos = getEventDotPosition(idx, dateEvents.length);
-            const future = isEventFuture(ev);
-            const soon = isEventUpcomingSoon(ev);
-            const evColor = ev.color || '#0084B4';
+          {dateOccurrences.map((occ, idx) => {
+            const pos = getOccurrenceDotPosition(idx, dateOccurrences.length);
+            const future = isOccurrenceFuture(occ);
+            const soon = isOccurrenceUpcomingSoon(occ);
+            const occColor = occ.color || '#0084B4';
             return (
-              <g key={ev.id || idx}>
+              <g key={occ.id || idx}>
                 <circle
                   cx={cx + pos.x}
                   cy={cy + pos.y}
@@ -291,7 +291,7 @@ export default function HappinessChart({
                       cy={cy + pos.y}
                       r={baseRadius}
                       fill="#ffffff"
-                      stroke={evColor}
+                      stroke={occColor}
                       strokeWidth={2.5}
                       strokeDasharray="3 2"
                       style={{ pointerEvents: 'none' }}
@@ -300,7 +300,7 @@ export default function HappinessChart({
                       cx={cx + pos.x}
                       cy={cy + pos.y}
                       r={2}
-                      fill={evColor}
+                      fill={occColor}
                       style={{ pointerEvents: 'none' }}
                     />
                   </>
@@ -309,7 +309,7 @@ export default function HappinessChart({
                     cx={cx + pos.x}
                     cy={cy + pos.y}
                     r={baseRadius}
-                    fill={evColor}
+                    fill={occColor}
                     stroke="#ffffff"
                     strokeWidth={2}
                     style={{ pointerEvents: 'none' }}
@@ -321,28 +321,28 @@ export default function HappinessChart({
         </g>
       );
     },
-    [showDots, eventsByDate, onSelectDate, snapChartToPoint]
+    [showDots, occurrencesByDate, onSelectDate, snapChartToPoint]
   );
 
   const renderActiveDot = useCallback(
     (props) => {
       if (!props || props.cx == null || props.cy == null) return null;
-      const dateEvents = showDots ? eventsByDate.get(props.payload?.date) || [] : [];
-      if (dateEvents.length > 0) {
+      const dateOccurrences = showDots ? occurrencesByDate.get(props.payload?.date) || [] : [];
+      if (dateOccurrences.length > 0) {
         return (
           <g style={{ pointerEvents: 'none' }}>
-            {dateEvents.map((ev, idx) => {
-              const pos = getEventDotPosition(idx, dateEvents.length);
-              const future = isEventFuture(ev);
-              const soon = isEventUpcomingSoon(ev);
-              const evColor = ev.color || '#0084B4';
+            {dateOccurrences.map((occ, idx) => {
+              const pos = getOccurrenceDotPosition(idx, dateOccurrences.length);
+              const future = isOccurrenceFuture(occ);
+              const soon = isOccurrenceUpcomingSoon(occ);
+              const occColor = occ.color || '#0084B4';
               return (
-                <g key={ev.id || idx}>
+                <g key={occ.id || idx}>
                   <circle
                     cx={props.cx + pos.x}
                     cy={props.cy + pos.y}
                     r={15}
-                    fill={soon ? '#F59E0B' : evColor}
+                    fill={soon ? '#F59E0B' : occColor}
                     opacity={future ? 0.22 : 0.25}
                   />
                   {future ? (
@@ -363,7 +363,7 @@ export default function HappinessChart({
                         cy={props.cy + pos.y}
                         r={8.5}
                         fill="#ffffff"
-                        stroke={evColor}
+                        stroke={occColor}
                         strokeWidth={2.75}
                         strokeDasharray="4 2.5"
                       />
@@ -371,7 +371,7 @@ export default function HappinessChart({
                         cx={props.cx + pos.x}
                         cy={props.cy + pos.y}
                         r={2.75}
-                        fill={evColor}
+                        fill={occColor}
                       />
                     </>
                   ) : (
@@ -379,7 +379,7 @@ export default function HappinessChart({
                       cx={props.cx + pos.x}
                       cy={props.cy + pos.y}
                       r={8.5}
-                      fill={evColor}
+                      fill={occColor}
                       stroke="#ffffff"
                       strokeWidth={2}
                     />
@@ -402,7 +402,7 @@ export default function HappinessChart({
         />
       );
     },
-    [showDots, eventsByDate]
+    [showDots, occurrencesByDate]
   );
 
   const handleChartClick = (state) => {
@@ -495,7 +495,7 @@ export default function HappinessChart({
               }`}
             >
               {showDots ? <Eye size={14} /> : <EyeOff size={14} />}
-              <span>Eventos</span>
+              <span>Acontecimientos</span>
             </button>
           </div>
         </div>

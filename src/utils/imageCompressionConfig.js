@@ -19,7 +19,7 @@ export const IMAGE_COMPRESSION_PROFILES = {
     targetMaxBytes: 90 * 1024,
     hardMaxBytes: 350 * 1024
   },
-  event: {
+  occurrence: {
     maxWidth: 1440,
     maxHeight: 1440,
     initialQuality: 0.82,
@@ -39,9 +39,9 @@ export const IMAGE_COMPRESSION_PROFILES = {
   }
 };
 
-/** Devuelve el perfil de compresión WebP según el tipo de imagen ('photo' | 'logo' | 'event' | 'avatar'). */
-export function getCompressionProfile(kind = 'event') {
-  return IMAGE_COMPRESSION_PROFILES[kind] || IMAGE_COMPRESSION_PROFILES.event;
+/** Devuelve el perfil de compresión WebP según el tipo de imagen ('photo' | 'logo' | 'occurrence' | 'avatar'). */
+export function getCompressionProfile(kind = 'occurrence') {
+  return IMAGE_COMPRESSION_PROFILES[kind] || IMAGE_COMPRESSION_PROFILES.occurrence;
 }
 
 /** Calcula las dimensiones destino manteniendo la proporción y sin ampliar la imagen original. */

@@ -20,7 +20,7 @@ import {
   getCreatedTimestamp,
   getGoalStatus,
   getModifiedTimestamp,
-  isEventFuture,
+  isOccurrenceFuture,
   isGoalOverdue
 } from '../utils/dates';
 import { stripHtmlToText } from '../utils/html';
@@ -29,7 +29,7 @@ import SmartEllipsis from './SmartEllipsis';
 export default function GoalsView({
   goals = [],
   goalCategories = DEFAULT_GOAL_CATEGORIES,
-  events = [],
+  occurrences = [],
   editMode = false,
   onManageCategories,
   onCycleStatus,
@@ -46,13 +46,13 @@ export default function GoalsView({
 
   const handleCycle = onCycleStatus || onToggleCompleted;
 
-  const eventsMap = useMemo(() => {
+  const occurrencesMap = useMemo(() => {
     const map = new Map();
-    events.forEach((ev) => {
-      map.set(ev.id, ev);
+    occurrences.forEach((occ) => {
+      map.set(occ.id, occ);
     });
     return map;
-  }, [events]);
+  }, [occurrences]);
 
   const progressStats = useMemo(() => {
     let generalTotal = 0;
@@ -103,8 +103,8 @@ export default function GoalsView({
         if (statusFilter !== 'all' && st !== statusFilter) return false;
         if (!q) return true;
         const plain = stripHtmlToText(g.description).toLowerCase();
-        const linkedTitles = (Array.isArray(g.eventIds) ? g.eventIds : [])
-          .map((id) => eventsMap.get(id)?.title || '')
+        const linkedTitles = (Array.isArray(g.occurrenceIds) ? g.occurrenceIds : [])
+          .map((id) => occurrencesMap.get(id)?.title || '')
           .join(' ')
           .toLowerCase();
         return (
@@ -142,7 +142,7 @@ export default function GoalsView({
         }
         return 0;
       });
-  }, [goals, query, categoryFilter, statusFilter, sortBy, eventsMap]);
+  }, [goals, query, categoryFilter, statusFilter, sortBy, occurrencesMap]);
 
   const generalGoals = useMemo(
     () => filteredGoals.filter((g) => !g.isSpecial),
@@ -156,8 +156,8 @@ export default function GoalsView({
 
   const renderGoalCard = (goal) => {
     const excerpt = stripHtmlToText(goal.description);
-    const linkedEvents = (Array.isArray(goal.eventIds) ? goal.eventIds : [])
-      .map((id) => eventsMap.get(id))
+    const linkedOccurrences = (Array.isArray(goal.occurrenceIds) ? goal.occurrenceIds : [])
+      .map((id) => occurrencesMap.get(id))
       .filter(Boolean)
       .slice(0, 5);
     const dateText = goal.hasBeenEdited
@@ -344,14 +344,14 @@ export default function GoalsView({
             </div>
           </div>
 
-          {linkedEvents.length > 0 && (
+          {linkedOccurrences.length > 0 && (
             <div className="mt-2.5 pt-2 border-t border-[#E6EFF3]">
               <div className="flex flex-nowrap items-center justify-start gap-1.5">
-                {linkedEvents.map((ev) => {
-                  const future = isEventFuture(ev);
+                {linkedOccurrences.map((occ) => {
+                  const future = isOccurrenceFuture(occ);
                   return (
                     <div
-                      key={ev.id}
+                      key={occ.id}
                       className={`flex-1 min-w-0 h-[28px] max-w-[168px] rounded-[3px] overflow-hidden flex border ${
                         future
                           ? 'border-dashed border-[#8BBFD9] bg-[#F6FBFE]'
@@ -360,14 +360,14 @@ export default function GoalsView({
                     >
                       <div
                         className={`w-1.5 shrink-0 ${future ? 'tw-future-stripe' : ''}`}
-                        style={{ backgroundColor: ev.color || '#0084B4' }}
+                        style={{ backgroundColor: occ.color || '#0084B4' }}
                       />
                       <div className="px-2 min-w-0 flex-1 flex items-center">
                         <SmartEllipsis
                           as="span"
                           lines={1}
-                          text={ev.title}
-                          title={ev.title}
+                          text={occ.title}
+                          title={occ.title}
                           className="text-[11px] font-bold text-[#222222] leading-tight w-full"
                         />
                       </div>
@@ -403,7 +403,7 @@ export default function GoalsView({
                   )}
                 </>
               ) : editMode ? (
-                'Checklist de metas personales · Crea objetivos y asóciales eventos'
+                'Checklist de metas personales · Crea objetivos y asóciales acontecimientos'
               ) : (
                 'Checklist de metas personales'
               )}
@@ -478,7 +478,7 @@ export default function GoalsView({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Buscar objetivos por título, descripción o eventos asociados..."
+              placeholder="Buscar objetivos por título, descripción o acontecimientos asociados..."
               className="tw-input w-full pl-8 pr-3 py-1.5 text-xs sm:text-sm"
             />
           </div>
@@ -549,7 +549,7 @@ export default function GoalsView({
           </p>
           <p className="text-xs text-[#777777] mt-1">
             {editMode
-              ? 'Crea metas, organízalas por categoría y asocia hasta 5 eventos a cada una.'
+              ? 'Crea metas, organízalas por categoría y asocia hasta 5 acontecimientos a cada una.'
               : 'Activa el modo edición desde el encabezado para crear objetivos.'}
           </p>
           {editMode && (

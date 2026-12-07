@@ -5,8 +5,8 @@ import {
   formatFullDateLong,
   formatMonthShort,
   getGoalStatus,
-  isEventFuture,
-  isEventUpcomingSoon,
+  isOccurrenceFuture,
+  isOccurrenceUpcomingSoon,
   isGoalOverdue,
   normalizeYearMonth
 } from '../utils/dates';
@@ -15,14 +15,14 @@ import SmartEllipsis from './SmartEllipsis';
 
 export default function GoalDetailModal({
   goal,
-  events = [],
+  occurrences = [],
   editMode = false,
   suspended = false,
   onClose,
   onChangeStatus,
   onEditGoal,
   onDeleteGoal,
-  onViewEventDate
+  onViewOccurrenceDate
 }) {
   useEffect(() => {
     if (!goal || suspended) return;
@@ -35,15 +35,15 @@ export default function GoalDetailModal({
     return () => window.removeEventListener('keydown', handleKey);
   }, [goal, suspended, onClose]);
 
-  const linkedEvents = useMemo(() => {
+  const linkedOccurrences = useMemo(() => {
     if (!goal) return [];
     const map = new Map();
-    events.forEach((ev) => map.set(ev.id, ev));
-    return (Array.isArray(goal.eventIds) ? goal.eventIds : [])
+    occurrences.forEach((occ) => map.set(occ.id, occ));
+    return (Array.isArray(goal.occurrenceIds) ? goal.occurrenceIds : [])
       .map((id) => map.get(id))
       .filter(Boolean)
       .slice(0, 5);
-  }, [goal, events]);
+  }, [goal, occurrences]);
 
   if (!goal) return null;
 
@@ -203,28 +203,28 @@ export default function GoalDetailModal({
 
           <div className="mt-auto pt-4 border-t border-[#DDE9F0]">
             <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#667788] mb-3">
-              Eventos asociados ({linkedEvents.length}/5)
+              Acontecimientos asociados ({linkedOccurrences.length}/5)
             </h3>
 
-            {linkedEvents.length === 0 ? (
+            {linkedOccurrences.length === 0 ? (
               <div className="p-5 rounded-[4px] border border-dashed border-[#C6D9E3] bg-[#FAFCFD] text-center">
                 <p className="text-xs text-[#777777]">
-                  Este objetivo aún no tiene eventos asociados.
+                  Este objetivo aún no tiene acontecimientos asociados.
                 </p>
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
-                {linkedEvents.map((ev) => {
-                  const normDate = normalizeYearMonth(ev.date);
-                  const future = isEventFuture(ev);
-                  const upcomingSoon = isEventUpcomingSoon(ev);
+                {linkedOccurrences.map((occ) => {
+                  const normDate = normalizeYearMonth(occ.date);
+                  const future = isOccurrenceFuture(occ);
+                  const upcomingSoon = isOccurrenceUpcomingSoon(occ);
                   const activeDesc = stripHtmlToText(
-                    future ? ev.futureDescription : ev.description
+                    future ? occ.futureDescription : occ.description
                   );
 
                   return (
                     <article
-                      key={ev.id}
+                      key={occ.id}
                       className={`relative aspect-[5/4] overflow-hidden rounded-[4px] border shadow-[0_1px_2px_rgba(0,0,0,0.05)] ${
                         future
                           ? 'border-dashed border-[#7FB5D4] bg-gradient-to-b from-[#FAFDFE] to-[#F3F9FC]'
@@ -234,7 +234,7 @@ export default function GoalDetailModal({
                       <div className="absolute inset-0 flex">
                         <div
                           className={`w-1.5 shrink-0 ${future ? 'tw-future-stripe' : ''}`}
-                          style={{ backgroundColor: ev.color || '#0084B4' }}
+                          style={{ backgroundColor: occ.color || '#0084B4' }}
                         />
 
                         <div className="flex-1 min-w-0 h-full p-2.5 flex flex-col overflow-hidden">
@@ -242,12 +242,12 @@ export default function GoalDetailModal({
                             <span className="text-[10px] font-bold text-[#0084B4]">
                               {formatMonthShort(normDate)}
                             </span>
-                            {ev.category && (
+                            {occ.category && (
                               <span
-                                style={getCategoryBadgeStyle(ev.color || '#0084B4')}
+                                style={getCategoryBadgeStyle(occ.color || '#0084B4')}
                                 className="inline-flex items-center px-1.5 py-0.5 rounded-[3px] text-[9px] leading-none font-bold border max-w-full truncate"
                               >
-                                {ev.category}
+                                {occ.category}
                               </span>
                             )}
                             {upcomingSoon ? (
@@ -266,8 +266,8 @@ export default function GoalDetailModal({
                           <SmartEllipsis
                             as="h4"
                             lines={2}
-                            text={ev.title}
-                            title={ev.title}
+                            text={occ.title}
+                            title={occ.title}
                             className="shrink-0 mt-1 text-[12px] font-bold text-[#222222] leading-snug"
                           />
 
@@ -292,7 +292,7 @@ export default function GoalDetailModal({
                           <div className="shrink-0 mt-auto pt-1.5 border-t border-[#EDF3F6] flex justify-end">
                             <button
                               type="button"
-                              onClick={() => onViewEventDate(normDate)}
+                              onClick={() => onViewOccurrenceDate(normDate)}
                               className="tw-btn-secondary inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-bold text-[#0084B4] cursor-pointer"
                             >
                               <Eye size={11} />

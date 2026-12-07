@@ -3,18 +3,19 @@ import { onAuthStateChanged } from 'firebase/auth';
 import Header from './components/Header';
 import StatsBar from './components/StatsBar';
 import HappinessChart from './components/HappinessChart';
-import EventsView from './components/EventsView';
+import OccurrencesView from './components/OccurrencesView';
 import RatingsView from './components/RatingsView';
 import CharactersView from './components/CharactersView';
 import GoalsView from './components/GoalsView';
-import EventDetailModal from './components/EventDetailModal';
-import EventEditorModal from './components/EventEditorModal';
+import OccurrenceDetailModal from './components/OccurrenceDetailModal';
+import OccurrenceEditorModal from './components/OccurrenceEditorModal';
 import RatingEditorModal from './components/RatingEditorModal';
 import CategoryManagerModal from './components/CategoryManagerModal';
 import CharacterEditorModal from './components/CharacterEditorModal';
 import CharacterDetailModal from './components/CharacterDetailModal';
 import GoalEditorModal from './components/GoalEditorModal';
 import GoalDetailModal from './components/GoalDetailModal';
+import AgendaView from './components/AgendaView';
 import AccountSettingsModal from './components/AccountSettingsModal';
 import AuthView from './components/AuthView';
 import PendingApprovalView from './components/PendingApprovalView';
@@ -24,22 +25,26 @@ import Toast from './components/Toast';
 import { auth } from './utils/firebase';
 import {
   completeGoogleRedirectIfAny,
+  getCachedAgendaDefaultView,
+  getCachedAgendaWeekStart,
   logoutCurrentDevice,
   revokeDeviceSession,
   syncUserProfileAndSession
 } from './utils/authService';
 import { loadData, resetStorageCache, saveData } from './utils/storage';
-import { DEFAULT_EVENT_CATEGORIES, DEFAULT_GOAL_CATEGORIES } from './utils/constants';
+import { DEFAULT_OCCURRENCE_CATEGORIES, DEFAULT_GOAL_CATEGORIES } from './utils/constants';
 import { compareYearMonth, formatMonthLong, getGoalStatus, normalizeYearMonth } from './utils/dates';
 
 const EMPTY_DATA = {
-  categories: DEFAULT_EVENT_CATEGORIES,
+  categories: DEFAULT_OCCURRENCE_CATEGORIES,
   goalCategories: DEFAULT_GOAL_CATEGORIES,
   ratings: [],
-  events: [],
+  occurrences: [],
   goals: [],
   characters: [],
-  franchiseLogos: []
+  franchiseLogos: [],
+  schedules: [],
+  agendaEvents: []
 };
 
 export default function App() {
@@ -64,9 +69,9 @@ export default function App() {
   const [detailDate, setDetailDate] = useState(null);
   const [selectedCharacterId, setSelectedCharacterId] = useState(null);
   const [selectedGoalId, setSelectedGoalId] = useState(null);
-  const [eventEditor, setEventEditor] = useState({
+  const [occurrenceEditor, setOccurrenceEditor] = useState({
     open: false,
-    event: null,
+    occurrence: null,
     defaultDate: null
   });
   const [ratingEditor, setRatingEditor] = useState({
@@ -107,9 +112,9 @@ export default function App() {
     setLoadError('');
     try {
       const loaded = await loadData();
-      const { _autoDeactivatedFutureEvents, ...cleanPayload } = loaded;
+      const { _autoDeactivatedFutureOccurrences, ...cleanPayload } = loaded;
       setData(cleanPayload);
-      if (_autoDeactivatedFutureEvents) {
+      if (_autoDeactivatedFutureOccurrences) {
         try {
           await saveData(cleanPayload);
         } catch {
@@ -189,7 +194,7 @@ export default function App() {
   useEffect(() => {
     if (!canEditDiary && editMode) {
       setEditMode(false);
-      setEventEditor({ open: false, event: null, defaultDate: null });
+      setOccurrenceEditor({ open: false, occurrence: null, defaultDate: null });
       setRatingEditor({ open: false, rating: null, defaultDate: null });
       setCharacterEditor({ open: false, character: null });
       setGoalEditor({ open: false, goal: null });
@@ -204,7 +209,7 @@ export default function App() {
     setEditMode((prev) => {
       const next = !prev;
       if (!next) {
-        setEventEditor({ open: false, event: null, defaultDate: null });
+        setOccurrenceEditor({ open: false, occurrence: null, defaultDate: null });
         setRatingEditor({ open: false, rating: null, defaultDate: null });
         setCharacterEditor({ open: false, character: null });
         setGoalEditor({ open: false, goal: null });
@@ -250,11 +255,11 @@ export default function App() {
     return { type: 'all' };
   }, [activeTab, chartRange, ratingsYearFilter]);
 
-  const detailEvents = useMemo(() => {
+  const detailOccurrences = useMemo(() => {
     if (!detailDate) return [];
     const norm = normalizeYearMonth(detailDate);
-    return data.events.filter((ev) => normalizeYearMonth(ev.date) === norm);
-  }, [data.events, detailDate]);
+    return data.occurrences.filter((occ) => normalizeYearMonth(occ.date) === norm);
+  }, [data.occurrences, detailDate]);
 
   const detailRating = useMemo(() => {
     if (!detailDate) return null;
@@ -286,10 +291,12 @@ export default function App() {
       categories: nextData.categories ?? data.categories,
       goalCategories: nextData.goalCategories ?? data.goalCategories,
       ratings: nextData.ratings ?? data.ratings,
-      events: nextData.events ?? data.events,
+      occurrences: nextData.occurrences ?? data.occurrences,
       goals: nextData.goals ?? data.goals,
       characters: nextData.characters ?? data.characters,
-      franchiseLogos: nextData.franchiseLogos ?? data.franchiseLogos
+      franchiseLogos: nextData.franchiseLogos ?? data.franchiseLogos,
+      schedules: nextData.schedules ?? data.schedules,
+      agendaEvents: nextData.agendaEvents ?? data.agendaEvents
     };
     await saveData(payload);
     setData(payload);
@@ -298,11 +305,11 @@ export default function App() {
     }
   };
 
-  const handleSaveEvent = async ({ event, ratingUpdate }) => {
-    const exists = data.events.some((ev) => ev.id === event.id);
-    const nextEvents = exists
-      ? data.events.map((ev) => (ev.id === event.id ? event : ev))
-      : [...data.events, event];
+  const handleSaveOccurrence = async ({ occurrence, ratingUpdate }) => {
+    const exists = data.occurrences.some((occ) => occ.id === occurrence.id);
+    const nextOccurrences = exists
+      ? data.occurrences.map((occ) => (occ.id === occurrence.id ? occurrence : occ))
+      : [...data.occurrences, occurrence];
 
     let nextRatings = [...data.ratings];
     if (ratingUpdate) {
@@ -320,13 +327,13 @@ export default function App() {
       {
         categories: data.categories,
         ratings: nextRatings,
-        events: nextEvents,
+        occurrences: nextOccurrences,
         characters: data.characters,
         franchiseLogos: data.franchiseLogos
       },
-      exists ? 'Evento actualizado y guardado' : 'Evento creado y guardado'
+      exists ? 'Acontecimiento actualizado y guardado' : 'Acontecimiento creado y guardado'
     );
-    setEventEditor({ open: false, event: null, defaultDate: null });
+    setOccurrenceEditor({ open: false, occurrence: null, defaultDate: null });
   };
 
   const handleSaveRating = async ({ originalDate, date, happiness }) => {
@@ -344,7 +351,7 @@ export default function App() {
       {
         categories: data.categories,
         ratings: nextRatings,
-        events: data.events,
+        occurrences: data.occurrences,
         characters: data.characters,
         franchiseLogos: data.franchiseLogos
       },
@@ -365,20 +372,20 @@ export default function App() {
       }
     });
 
-    const nextEvents = data.events.map((ev) => {
-      const mapping = ev.category ? renameByOldName.get(ev.category) : null;
-      if (!mapping) return ev;
+    const nextOccurrences = data.occurrences.map((occ) => {
+      const mapping = occ.category ? renameByOldName.get(occ.category) : null;
+      if (!mapping) return occ;
 
       const updatedCategory = mapping.newName;
       const shouldUpdateColor =
         mapping.oldColor &&
-        ev.color &&
-        ev.color.toLowerCase() === mapping.oldColor.toLowerCase();
+        occ.color &&
+        occ.color.toLowerCase() === mapping.oldColor.toLowerCase();
 
       return {
-        ...ev,
+        ...occ,
         category: updatedCategory,
-        color: shouldUpdateColor ? mapping.newColor : ev.color
+        color: shouldUpdateColor ? mapping.newColor : occ.color
       };
     });
 
@@ -392,7 +399,7 @@ export default function App() {
       {
         categories: cleanCategories,
         ratings: data.ratings,
-        events: nextEvents,
+        occurrences: nextOccurrences,
         characters: data.characters,
         franchiseLogos: data.franchiseLogos
       },
@@ -434,7 +441,7 @@ export default function App() {
       {
         categories: data.categories,
         ratings: data.ratings,
-        events: data.events,
+        occurrences: data.occurrences,
         characters: nextCharacters,
         franchiseLogos: nextLogos
       },
@@ -449,7 +456,7 @@ export default function App() {
       {
         categories: data.categories,
         ratings: data.ratings,
-        events: data.events,
+        occurrences: data.occurrences,
         characters: data.characters,
         franchiseLogos: nextLogos
       },
@@ -462,7 +469,7 @@ export default function App() {
       {
         categories: data.categories,
         ratings: data.ratings,
-        events: data.events,
+        occurrences: data.occurrences,
         characters: nextCharacters,
         franchiseLogos: data.franchiseLogos
       },
@@ -561,29 +568,37 @@ export default function App() {
     setGoalCategoryModalOpen(false);
   };
 
+  const handleSaveSchedules = async (nextSchedules, toastMsg) => {
+    await persistNextData({ schedules: nextSchedules }, toastMsg);
+  };
+
+  const handleSaveAgendaEvents = async (nextAgendaEvents, toastMsg) => {
+    await persistNextData({ agendaEvents: nextAgendaEvents }, toastMsg);
+  };
+
   const handleConfirmDelete = async () => {
     if (!confirmState.target) return;
     setConfirmState((prev) => ({ ...prev, busy: true }));
 
     try {
-      if (confirmState.kind === 'event') {
+      if (confirmState.kind === 'occurrence') {
         const deletedId = confirmState.target.id;
-        const nextEvents = data.events.filter((ev) => ev.id !== deletedId);
+        const nextOccurrences = data.occurrences.filter((occ) => occ.id !== deletedId);
         const nextGoals = data.goals.map((g) =>
-          Array.isArray(g.eventIds) && g.eventIds.includes(deletedId)
-            ? { ...g, eventIds: g.eventIds.filter((id) => id !== deletedId) }
+          Array.isArray(g.occurrenceIds) && g.occurrenceIds.includes(deletedId)
+            ? { ...g, occurrenceIds: g.occurrenceIds.filter((id) => id !== deletedId) }
             : g
         );
         await persistNextData(
           {
             categories: data.categories,
             ratings: data.ratings,
-            events: nextEvents,
+            occurrences: nextOccurrences,
             goals: nextGoals,
             characters: data.characters,
             franchiseLogos: data.franchiseLogos
           },
-          'Evento eliminado'
+          'Acontecimiento eliminado'
         );
       } else if (confirmState.kind === 'rating') {
         const targetDate = normalizeYearMonth(confirmState.target.date);
@@ -594,7 +609,7 @@ export default function App() {
           {
             categories: data.categories,
             ratings: nextRatings,
-            events: data.events,
+            occurrences: data.occurrences,
             characters: data.characters,
             franchiseLogos: data.franchiseLogos
           },
@@ -608,7 +623,7 @@ export default function App() {
           {
             categories: data.categories,
             ratings: data.ratings,
-            events: data.events,
+            occurrences: data.occurrences,
             characters: nextCharacters,
             franchiseLogos: data.franchiseLogos
           },
@@ -704,7 +719,7 @@ export default function App() {
       <Header
         activeTab={activeTab}
         onTabChange={setActiveTab}
-        eventsCount={data.events.length}
+        occurrencesCount={data.occurrences.length}
         ratingsCount={data.ratings.length}
         charactersCount={data.characters.length}
         goalsCount={data.goals.length}
@@ -713,12 +728,6 @@ export default function App() {
         userProfile={authState.profile}
         onOpenAccount={() => setAccountModalOpen(true)}
         onToggleEditMode={handleToggleEditMode}
-        onNewEvent={() =>
-          setEventEditor({ open: true, event: null, defaultDate: null })
-        }
-        onNewRating={() =>
-          setRatingEditor({ open: true, rating: null, defaultDate: null })
-        }
       />
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-5 py-4 sm:py-5">
@@ -740,14 +749,14 @@ export default function App() {
             </div>
           ) : (
             <>
-              {activeTab !== 'personajes' && activeTab !== 'objetivos' && (
+              {activeTab !== 'personajes' && activeTab !== 'objetivos' && activeTab !== 'agenda' && (
                 <StatsBar ratings={data.ratings} activeRange={activeRangeForStats} />
               )}
 
               {activeTab === 'grafica' && (
                 <HappinessChart
                   ratings={data.ratings}
-                  events={data.events}
+                  occurrences={data.occurrences}
                   categories={data.categories}
                   editMode={editMode}
                   rangeFilter={chartRange}
@@ -757,22 +766,22 @@ export default function App() {
                 />
               )}
 
-              {activeTab === 'eventos' && (
-                <EventsView
-                  events={data.events}
+              {activeTab === 'acontecimientos' && (
+                <OccurrencesView
+                  occurrences={data.occurrences}
                   ratings={data.ratings}
                   categories={data.categories}
                   editMode={editMode}
                   onManageCategories={() => setCategoryModalOpen(true)}
                   onViewDate={(date) => setDetailDate(normalizeYearMonth(date))}
-                  onCreateEvent={() =>
-                    setEventEditor({ open: true, event: null, defaultDate: null })
+                  onCreateOccurrence={() =>
+                    setOccurrenceEditor({ open: true, occurrence: null, defaultDate: null })
                   }
-                  onEditEvent={(ev) =>
-                    setEventEditor({ open: true, event: ev, defaultDate: null })
+                  onEditOccurrence={(occ) =>
+                    setOccurrenceEditor({ open: true, occurrence: occ, defaultDate: null })
                   }
-                  onDeleteEvent={(ev) =>
-                    setConfirmState({ open: true, kind: 'event', target: ev, busy: false })
+                  onDeleteOccurrence={(occ) =>
+                    setConfirmState({ open: true, kind: 'occurrence', target: occ, busy: false })
                   }
                 />
               )}
@@ -780,7 +789,7 @@ export default function App() {
               {activeTab === 'ratings' && (
                 <RatingsView
                   ratings={data.ratings}
-                  events={data.events}
+                  occurrences={data.occurrences}
                   editMode={editMode}
                   yearFilter={ratingsYearFilter}
                   onYearFilterChange={setRatingsYearFilter}
@@ -819,7 +828,7 @@ export default function App() {
                 <GoalsView
                   goals={data.goals}
                   goalCategories={data.goalCategories}
-                  events={data.events}
+                  occurrences={data.occurrences}
                   editMode={editMode}
                   onManageCategories={() => setGoalCategoryModalOpen(true)}
                   onCycleStatus={(g) => handleChangeGoalStatus(g)}
@@ -831,6 +840,25 @@ export default function App() {
                   }
                 />
               )}
+
+              {activeTab === 'agenda' && (
+                <AgendaView
+                  schedules={data.schedules}
+                  agendaEvents={data.agendaEvents}
+                  editMode={editMode && canEditDiary}
+                  defaultView={
+                    authState.profile?.agendaDefaultView || getCachedAgendaDefaultView()
+                  }
+                  weekStartDay={
+                    Number.isInteger(authState.profile?.agendaWeekStart)
+                      ? authState.profile.agendaWeekStart
+                      : getCachedAgendaWeekStart()
+                  }
+                  onSaveSchedules={handleSaveSchedules}
+                  onSaveAgendaEvents={handleSaveAgendaEvents}
+                  onShowToast={showToast}
+                />
+              )}
             </>
           )}
         </div>
@@ -838,7 +866,7 @@ export default function App() {
 
       <GoalDetailModal
         goal={selectedGoal}
-        events={data.events}
+        occurrences={data.occurrences}
         editMode={editMode}
         suspended={Boolean(detailDate) || goalEditor.open || confirmState.open}
         onClose={() => setSelectedGoalId(null)}
@@ -847,39 +875,39 @@ export default function App() {
         onDeleteGoal={(g) =>
           setConfirmState({ open: true, kind: 'goal', target: g, busy: false })
         }
-        onViewEventDate={(date) => setDetailDate(normalizeYearMonth(date))}
+        onViewOccurrenceDate={(date) => setDetailDate(normalizeYearMonth(date))}
       />
 
-      <EventDetailModal
+      <OccurrenceDetailModal
         selectedDate={detailDate}
-        events={detailEvents}
+        occurrences={detailOccurrences}
         rating={detailRating}
         editMode={editMode}
         onClose={() => setDetailDate(null)}
-        onAddEvent={(date) =>
-          setEventEditor({ open: true, event: null, defaultDate: date })
+        onAddOccurrence={(date) =>
+          setOccurrenceEditor({ open: true, occurrence: null, defaultDate: date })
         }
-        onEditEvent={(ev) =>
-          setEventEditor({ open: true, event: ev, defaultDate: null })
+        onEditOccurrence={(occ) =>
+          setOccurrenceEditor({ open: true, occurrence: occ, defaultDate: null })
         }
-        onDeleteEvent={(ev) =>
-          setConfirmState({ open: true, kind: 'event', target: ev, busy: false })
+        onDeleteOccurrence={(occ) =>
+          setConfirmState({ open: true, kind: 'occurrence', target: occ, busy: false })
         }
         onEditRating={(date, rating) =>
           setRatingEditor({ open: true, rating: rating || null, defaultDate: date })
         }
       />
 
-      <EventEditorModal
-        open={eventEditor.open}
-        initialEvent={eventEditor.event}
-        defaultDate={eventEditor.defaultDate}
+      <OccurrenceEditorModal
+        open={occurrenceEditor.open}
+        initialOccurrence={occurrenceEditor.occurrence}
+        defaultDate={occurrenceEditor.defaultDate}
         ratings={data.ratings}
         categories={data.categories}
         onManageCategories={() => setCategoryModalOpen(true)}
-        onSave={handleSaveEvent}
+        onSave={handleSaveOccurrence}
         onDiscard={() =>
-          setEventEditor({ open: false, event: null, defaultDate: null })
+          setOccurrenceEditor({ open: false, occurrence: null, defaultDate: null })
         }
       />
 
@@ -920,7 +948,10 @@ export default function App() {
       <CategoryManagerModal
         open={categoryModalOpen}
         categories={data.categories}
-        events={data.events}
+        occurrences={data.occurrences}
+        itemLabelSingular="acontecimiento"
+        itemLabelPlural="acontecimientos"
+        title="Gestionar categorías de acontecimientos"
         onSave={handleSaveCategories}
         onDiscard={() => setCategoryModalOpen(false)}
       />
@@ -929,7 +960,7 @@ export default function App() {
         open={goalEditor.open}
         initialGoal={goalEditor.goal}
         categories={data.goalCategories}
-        events={data.events}
+        occurrences={data.occurrences}
         onManageCategories={() => setGoalCategoryModalOpen(true)}
         onSave={handleSaveGoal}
         onDiscard={() => setGoalEditor({ open: false, goal: null })}
@@ -950,8 +981,8 @@ export default function App() {
         open={confirmState.open}
         busy={confirmState.busy}
         title={
-          confirmState.kind === 'event'
-            ? '¿Eliminar este evento?'
+          confirmState.kind === 'occurrence'
+            ? '¿Eliminar este acontecimiento?'
             : confirmState.kind === 'character'
             ? '¿Eliminar este personaje?'
             : confirmState.kind === 'goal'
@@ -959,7 +990,7 @@ export default function App() {
             : '¿Eliminar este rating?'
         }
         message={
-          confirmState.kind === 'event'
+          confirmState.kind === 'occurrence'
             ? `Se eliminará "${confirmState.target?.title}" de forma inmediata y permanente.`
             : confirmState.kind === 'character'
             ? `Se eliminará "${confirmState.target?.name}" de tus personajes favoritos de forma inmediata.`

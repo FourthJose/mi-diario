@@ -1,29 +1,33 @@
 import { collection, doc, getDocs, setDoc, writeBatch } from 'firebase/firestore';
 import { db } from './firebase.js';
-import { DEFAULT_EVENT_CATEGORIES, DEFAULT_GOAL_CATEGORIES } from './constants.js';
+import { DEFAULT_OCCURRENCE_CATEGORIES, DEFAULT_GOAL_CATEGORIES } from './constants.js';
 import { compareYearMonth, getGoalStatus, hasCrossedMonthMidpoint } from './dates.js';
 import { MEDIA_REF_PREFIX } from './imageCompressionConfig.js';
 import { compressImageBlob, fetchAndCompressImageUrl } from './imageCompression.js';
 
 const COLLECTIONS = {
   ratings: 'ratings',
-  events: 'events',
+  occurrences: 'occurrences',
   characters: 'characters',
   goals: 'goals',
-  eventCategories: 'eventCategories',
+  occurrenceCategories: 'occurrenceCategories',
   goalCategories: 'goalCategories',
   characterFranchises: 'characterFranchises',
+  schedules: 'schedules',
+  agendaEvents: 'agendaEvents',
   media: 'media'
 };
 
 const ENTITY_COLLECTIONS = [
   COLLECTIONS.ratings,
-  COLLECTIONS.events,
+  COLLECTIONS.occurrences,
   COLLECTIONS.characters,
   COLLECTIONS.goals,
-  COLLECTIONS.eventCategories,
+  COLLECTIONS.occurrenceCategories,
   COLLECTIONS.goalCategories,
-  COLLECTIONS.characterFranchises
+  COLLECTIONS.characterFranchises,
+  COLLECTIONS.schedules,
+  COLLECTIONS.agendaEvents
 ];
 
 const mediaRefToDataUrl = new Map();
@@ -89,7 +93,7 @@ async function persistCompressedMedia(compressed, { fileName = '', sourceUrl = '
       doc(db, COLLECTIONS.media, mediaId),
       stripUndefinedDeep({
         id: mediaId,
-        kind: compressed.kind || 'event',
+        kind: compressed.kind || 'occurrence',
         mimeType,
         dataUrl,
         width,
@@ -116,7 +120,7 @@ async function persistCompressedMedia(compressed, { fileName = '', sourceUrl = '
   };
 }
 
-async function ensureMediaRef(rawUrl, kind = 'event') {
+async function ensureMediaRef(rawUrl, kind = 'occurrence') {
   const trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
   if (!trimmed) return '';
   if (trimmed.startsWith(MEDIA_REF_PREFIX)) return trimmed;
@@ -136,26 +140,26 @@ async function ensureMediaRef(rawUrl, kind = 'event') {
   return trimmed;
 }
 
-function normalizeEvents(rawEvents) {
-  if (!Array.isArray(rawEvents)) {
-    return { events: [], autoDeactivatedCount: 0 };
+function normalizeOccurrences(rawOccurrences) {
+  if (!Array.isArray(rawOccurrences)) {
+    return { occurrences: [], autoDeactivatedCount: 0 };
   }
   let autoDeactivatedCount = 0;
-  const events = rawEvents.map((ev) => {
-    const rawFuture = Boolean(ev?.isFuture);
-    const crossed = rawFuture && hasCrossedMonthMidpoint(ev?.date);
+  const occurrences = rawOccurrences.map((occ) => {
+    const rawFuture = Boolean(occ?.isFuture);
+    const crossed = rawFuture && hasCrossedMonthMidpoint(occ?.date);
     if (crossed) {
       autoDeactivatedCount += 1;
     }
     return {
-      ...ev,
+      ...occ,
       isFuture: rawFuture && !crossed,
       futureDescription:
-        typeof ev?.futureDescription === 'string' ? ev.futureDescription : '<p></p>',
-      hasBeenEdited: Boolean(ev?.hasBeenEdited),
-      edited_date: ev?.edited_date || '',
-      images: Array.isArray(ev?.images)
-        ? ev.images.map((img, idx) =>
+        typeof occ?.futureDescription === 'string' ? occ.futureDescription : '<p></p>',
+      hasBeenEdited: Boolean(occ?.hasBeenEdited),
+      edited_date: occ?.edited_date || '',
+      images: Array.isArray(occ?.images)
+        ? occ.images.map((img, idx) =>
             typeof img === 'string'
               ? { id: `img-${idx}`, url: img, caption: '' }
               : {
@@ -167,7 +171,7 @@ function normalizeEvents(rawEvents) {
         : []
     };
   });
-  return { events, autoDeactivatedCount };
+  return { occurrences, autoDeactivatedCount };
 }
 
 function normalizeCharacters(rawCharacters) {
@@ -182,7 +186,7 @@ function normalizeCharacters(rawCharacters) {
   });
 }
 
-function normalizeCategories(rawCategories, fallback = DEFAULT_EVENT_CATEGORIES, idPrefix = 'cat') {
+function normalizeCategories(rawCategories, fallback = DEFAULT_OCCURRENCE_CATEGORIES, idPrefix = 'cat') {
   if (!Array.isArray(rawCategories) || rawCategories.length === 0) {
     return fallback.map((c) => ({ ...c }));
   }
@@ -209,8 +213,8 @@ function normalizeGoals(rawGoals) {
       completed: status === 'completed',
       isSpecial: Boolean(g?.isSpecial),
       dueDate: typeof g?.dueDate === 'string' ? g.dueDate.trim() : '',
-      eventIds: Array.isArray(g?.eventIds)
-        ? Array.from(new Set(g.eventIds.filter(Boolean))).slice(0, 5)
+      occurrenceIds: Array.isArray(g?.occurrenceIds)
+        ? Array.from(new Set(g.occurrenceIds.filter(Boolean))).slice(0, 5)
         : [],
       description: typeof g?.description === 'string' ? g.description : '<p></p>',
       hasBeenEdited: Boolean(g?.hasBeenEdited),
@@ -253,6 +257,58 @@ function normalizeFranchiseLogos(rawLogos, characters = [], backfillFromCharacte
   }
 
   return result;
+}
+
+function normalizeSchedules(rawSchedules) {
+  if (!Array.isArray(rawSchedules)) return [];
+  return rawSchedules
+    .filter((sch) => sch && sch.id)
+    .map((sch) => {
+      const { order: _order, ...rest } = sch;
+      return {
+        ...rest,
+        id: String(sch.id),
+        name: String(sch.name || 'Horario').trim() || 'Horario',
+        startMode: sch.startMode === 'week' ? 'week' : 'date',
+        startDate: typeof sch.startDate === 'string' ? sch.startDate : '',
+        startWeek: sch.startWeek || null,
+        endMode: sch.endMode === 'week' ? 'week' : 'date',
+        endDate: typeof sch.endDate === 'string' ? sch.endDate : '',
+        endWeek: sch.endWeek || null,
+        blocks: Array.isArray(sch.blocks)
+          ? sch.blocks.map((blk, idx) => ({
+              id: String(blk.id || `blk-${idx}`),
+              dayOfWeek: Math.max(0, Math.min(6, Number(blk.dayOfWeek) || 0)),
+              startMin: Math.max(0, Math.min(1410, Number(blk.startMin) || 480)),
+              endMin: Math.max(30, Math.min(1440, Number(blk.endMin) || 540)),
+              title: String(blk.title || 'Bloque').trim() || 'Bloque',
+              details: typeof blk.details === 'string' ? blk.details : '',
+              color: blk.color || '#0084B4'
+            }))
+          : [],
+        createdAt: sch.createdAt || '',
+        updatedAt: sch.updatedAt || ''
+      };
+    });
+}
+
+function normalizeAgendaEvents(rawEvents) {
+  if (!Array.isArray(rawEvents)) return [];
+  return rawEvents
+    .filter((ev) => ev && ev.id)
+    .map((ev) => ({
+      ...ev,
+      id: String(ev.id),
+      title: String(ev.title || 'Evento').trim() || 'Evento',
+      details: typeof ev.details === 'string' ? ev.details : '',
+      color: ev.color || '#0084B4',
+      allDay: Boolean(ev.allDay),
+      startMin: Number.isFinite(Number(ev.startMin)) ? Number(ev.startMin) : 540,
+      endMin: Number.isFinite(Number(ev.endMin)) ? Number(ev.endMin) : 600,
+      recurrence: ev.recurrence || { mode: 'single', date: '' },
+      createdAt: ev.createdAt || '',
+      updatedAt: ev.updatedAt || ''
+    }));
 }
 
 function createEmptySnapshot() {
@@ -303,21 +359,25 @@ function collectMediaRefIfPresent(val, set) {
 export async function loadData() {
   const [
     snapRatings,
-    snapEvents,
+    snapOccurrences,
     snapCharacters,
     snapGoals,
-    snapEventCats,
+    snapOccurrenceCats,
     snapGoalCats,
     snapFranchises,
+    snapSchedules,
+    snapAgendaEvents,
     snapMedia
   ] = await Promise.all([
     getDocs(collection(db, COLLECTIONS.ratings)),
-    getDocs(collection(db, COLLECTIONS.events)),
+    getDocs(collection(db, COLLECTIONS.occurrences)),
     getDocs(collection(db, COLLECTIONS.characters)),
     getDocs(collection(db, COLLECTIONS.goals)),
-    getDocs(collection(db, COLLECTIONS.eventCategories)),
+    getDocs(collection(db, COLLECTIONS.occurrenceCategories)),
     getDocs(collection(db, COLLECTIONS.goalCategories)),
     getDocs(collection(db, COLLECTIONS.characterFranchises)),
+    getDocs(collection(db, COLLECTIONS.schedules)),
+    getDocs(collection(db, COLLECTIONS.agendaEvents)),
     getDocs(collection(db, COLLECTIONS.media))
   ]);
 
@@ -347,12 +407,12 @@ export async function loadData() {
   const rawRatings = recordDocs(COLLECTIONS.ratings, snapRatings).sort((a, b) =>
     compareYearMonth(a.date, b.date)
   );
-  const rawEvents = recordDocs(COLLECTIONS.events, snapEvents);
+  const rawOccurrences = recordDocs(COLLECTIONS.occurrences, snapOccurrences);
   const rawCharacters = recordDocs(COLLECTIONS.characters, snapCharacters).sort(
     (a, b) => (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER)
   );
   const rawGoals = recordDocs(COLLECTIONS.goals, snapGoals);
-  const rawEventCats = recordDocs(COLLECTIONS.eventCategories, snapEventCats).sort(
+  const rawOccurrenceCats = recordDocs(COLLECTIONS.occurrenceCategories, snapOccurrenceCats).sort(
     (a, b) => (a.order ?? 0) - (b.order ?? 0)
   );
   const rawGoalCats = recordDocs(COLLECTIONS.goalCategories, snapGoalCats).sort(
@@ -361,13 +421,17 @@ export async function loadData() {
   const rawFranchises = recordDocs(COLLECTIONS.characterFranchises, snapFranchises).sort(
     (a, b) => (a.order ?? 0) - (b.order ?? 0)
   );
+  const rawSchedules = recordDocs(COLLECTIONS.schedules, snapSchedules).sort(
+    (a, b) => (a.order ?? 0) - (b.order ?? 0)
+  );
+  const rawAgendaEvents = recordDocs(COLLECTIONS.agendaEvents, snapAgendaEvents);
 
   lastSyncedSnapshot = snapshot;
 
-  const hydratedEvents = rawEvents.map((ev) => ({
-    ...ev,
-    images: Array.isArray(ev.images)
-      ? ev.images.map((img, idx) =>
+  const hydratedOccurrences = rawOccurrences.map((occ) => ({
+    ...occ,
+    images: Array.isArray(occ.images)
+      ? occ.images.map((img, idx) =>
           typeof img === 'string'
             ? { id: `img-${idx}`, url: hydrateMediaValue(img), caption: '' }
             : { ...img, url: hydrateMediaValue(img.url) }
@@ -389,17 +453,19 @@ export async function loadData() {
 
   const characters = normalizeCharacters(hydratedCharacters);
   const shouldBackfill = hydratedFranchises.length === 0;
-  const { events, autoDeactivatedCount } = normalizeEvents(hydratedEvents);
+  const { occurrences, autoDeactivatedCount } = normalizeOccurrences(hydratedOccurrences);
 
   return {
-    categories: normalizeCategories(rawEventCats),
+    categories: normalizeCategories(rawOccurrenceCats),
     goalCategories: normalizeGoalCategories(rawGoalCats),
     ratings: rawRatings.map((r) => ({ date: String(r.date), happiness: Number(r.happiness) })),
-    events,
+    occurrences,
     goals: normalizeGoals(rawGoals),
     characters,
     franchiseLogos: normalizeFranchiseLogos(hydratedFranchises, characters, shouldBackfill),
-    _autoDeactivatedFutureEvents: autoDeactivatedCount > 0
+    schedules: normalizeSchedules(rawSchedules),
+    agendaEvents: normalizeAgendaEvents(rawAgendaEvents),
+    _autoDeactivatedFutureOccurrences: autoDeactivatedCount > 0
   };
 }
 
@@ -412,18 +478,20 @@ export async function saveData(payload) {
   const cleanRatings = [...(payload.ratings || [])]
     .map((r) => ({ date: String(r.date), happiness: Number(r.happiness) }))
     .sort((a, b) => compareYearMonth(a.date, b.date));
-  const { events: cleanEvents } = normalizeEvents(payload.events || []);
+  const { occurrences: cleanOccurrences } = normalizeOccurrences(payload.occurrences || []);
   const cleanGoals = normalizeGoals(payload.goals || []);
   const cleanCharacters = normalizeCharacters(payload.characters || []);
   const cleanFranchises = normalizeFranchiseLogos(payload.franchiseLogos, cleanCharacters, false);
+  const cleanSchedules = normalizeSchedules(payload.schedules || []);
+  const cleanAgendaEvents = normalizeAgendaEvents(payload.agendaEvents || []);
 
   const referencedMediaIds = new Set();
 
-  const dehydratedEvents = await Promise.all(
-    cleanEvents.map(async (ev) => {
+  const dehydratedOccurrences = await Promise.all(
+    cleanOccurrences.map(async (occ) => {
       const nextImages = await Promise.all(
-        (ev.images || []).map(async (img, idx) => {
-          const refUrl = await ensureMediaRef(img.url, 'event');
+        (occ.images || []).map(async (img, idx) => {
+          const refUrl = await ensureMediaRef(img.url, 'occurrence');
           collectMediaRefIfPresent(refUrl, referencedMediaIds);
           return {
             id: img.id || `img-${idx}`,
@@ -433,7 +501,7 @@ export async function saveData(payload) {
         })
       );
       return stripUndefinedDeep({
-        ...ev,
+        ...occ,
         images: nextImages
       });
     })
@@ -473,8 +541,8 @@ export async function saveData(payload) {
     [COLLECTIONS.ratings]: new Map(
       cleanRatings.map((r) => [String(r.date), stripUndefinedDeep(r)])
     ),
-    [COLLECTIONS.events]: new Map(
-      dehydratedEvents.map((ev) => [String(ev.id), ev])
+    [COLLECTIONS.occurrences]: new Map(
+      dehydratedOccurrences.map((occ) => [String(occ.id), occ])
     ),
     [COLLECTIONS.characters]: new Map(
       dehydratedCharacters.map((ch) => [String(ch.id), ch])
@@ -482,7 +550,7 @@ export async function saveData(payload) {
     [COLLECTIONS.goals]: new Map(
       cleanGoals.map((g) => [String(g.id), stripUndefinedDeep(g)])
     ),
-    [COLLECTIONS.eventCategories]: new Map(
+    [COLLECTIONS.occurrenceCategories]: new Map(
       cleanCategories.map((cat, index) => [
         String(cat.id),
         stripUndefinedDeep({ id: String(cat.id), order: index, name: cat.name, color: cat.color })
@@ -496,6 +564,15 @@ export async function saveData(payload) {
     ),
     [COLLECTIONS.characterFranchises]: new Map(
       dehydratedFranchises.map((logo) => [String(logo.id), logo])
+    ),
+    [COLLECTIONS.schedules]: new Map(
+      cleanSchedules.map((sch, index) => [
+        String(sch.id),
+        stripUndefinedDeep({ ...sch, order: index })
+      ])
+    ),
+    [COLLECTIONS.agendaEvents]: new Map(
+      cleanAgendaEvents.map((ev) => [String(ev.id), stripUndefinedDeep(ev)])
     )
   };
 
@@ -543,14 +620,14 @@ export async function saveData(payload) {
 }
 
 /** Comprime un archivo a WebP con el algoritmo unificado y lo guarda en Firestore `media`. */
-export async function uploadImage(file, { kind = 'event' } = {}) {
+export async function uploadImage(file, { kind = 'occurrence' } = {}) {
   const compressed = await compressImageBlob(file, kind);
   compressed.kind = kind;
   return persistCompressedMedia(compressed, { fileName: file?.name || '' });
 }
 
 /** Descarga y comprime a WebP una imagen externa; si el servidor remoto la bloquea, mantiene la URL. */
-export async function ingestImageUrl(url, { kind = 'event' } = {}) {
+export async function ingestImageUrl(url, { kind = 'occurrence' } = {}) {
   const trimmed = typeof url === 'string' ? url.trim() : '';
   if (!trimmed) return { url: '', compressed: false };
   if (trimmed.startsWith(MEDIA_REF_PREFIX)) {

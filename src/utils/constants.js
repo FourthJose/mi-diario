@@ -1,4 +1,4 @@
-export const DEFAULT_EVENT_CATEGORIES = [
+export const DEFAULT_OCCURRENCE_CATEGORIES = [
   { id: 'cat-primes', name: 'Primes', color: '#0076c5' },
   { id: 'cat-etapas', name: 'Cambio de etapas', color: '#d891ef' },
   { id: 'cat-sociales', name: 'Eventos sociales', color: '#ef4444' },
@@ -8,7 +8,7 @@ export const DEFAULT_EVENT_CATEGORIES = [
   { id: 'cat-rechazos', name: 'Rechazos', color: '#fb923c' }
 ];
 
-export const EVENT_CATEGORIES = DEFAULT_EVENT_CATEGORIES;
+export const OCCURRENCE_CATEGORIES = DEFAULT_OCCURRENCE_CATEGORIES;
 
 export const DEFAULT_GOAL_CATEGORIES = [
   { id: 'gcat-personal', name: 'Personal', color: '#0084B4' },
@@ -18,7 +18,7 @@ export const DEFAULT_GOAL_CATEGORIES = [
   { id: 'gcat-experiencias', name: 'Experiencias', color: '#ec4899' }
 ];
 
-export function getCategoryColor(categoryName, categories = DEFAULT_EVENT_CATEGORIES) {
+export function getCategoryColor(categoryName, categories = DEFAULT_OCCURRENCE_CATEGORIES) {
   const found = categories.find((c) => c.name === categoryName);
   return found ? found.color : '#0084B4';
 }

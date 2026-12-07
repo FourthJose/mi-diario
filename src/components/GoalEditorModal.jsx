@@ -7,20 +7,20 @@ import {
   formatEditedDate,
   formatMonthShort,
   getGoalStatus,
-  isEventFuture,
+  isOccurrenceFuture,
   isGoalOverdue,
   normalizeYearMonth
 } from '../utils/dates';
 import { ensureHtml } from '../utils/html';
 import SmartEllipsis from './SmartEllipsis';
 
-const MAX_GOAL_EVENTS = 5;
+const MAX_GOAL_OCCURRENCES = 5;
 
 export default function GoalEditorModal({
   open,
   initialGoal,
   categories = DEFAULT_GOAL_CATEGORIES,
-  events = [],
+  occurrences = [],
   onManageCategories,
   onSave,
   onDiscard
@@ -35,8 +35,8 @@ export default function GoalEditorModal({
   const [category, setCategory] = useState(fallbackCat.name);
   const [color, setColor] = useState(fallbackCat.color);
   const [description, setDescription] = useState('<p></p>');
-  const [eventIds, setEventIds] = useState([]);
-  const [eventQuery, setEventQuery] = useState('');
+  const [occurrenceIds, setOccurrenceIds] = useState([]);
+  const [occurrenceQuery, setOccurrenceQuery] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -49,12 +49,12 @@ export default function GoalEditorModal({
     setCategory(initialGoal?.category || fallbackCat.name);
     setColor(initialGoal?.color || fallbackCat.color);
     setDescription(ensureHtml(initialGoal?.description || ''));
-    setEventIds(
-      Array.isArray(initialGoal?.eventIds)
-        ? Array.from(new Set(initialGoal.eventIds.filter(Boolean))).slice(0, MAX_GOAL_EVENTS)
+    setOccurrenceIds(
+      Array.isArray(initialGoal?.occurrenceIds)
+        ? Array.from(new Set(initialGoal.occurrenceIds.filter(Boolean))).slice(0, MAX_GOAL_OCCURRENCES)
         : []
     );
-    setEventQuery('');
+    setOccurrenceQuery('');
     setSaving(false);
     setError('');
   }, [open, initialGoal]);
@@ -68,29 +68,29 @@ export default function GoalEditorModal({
     return () => window.removeEventListener('keydown', handleKey);
   }, [open, saving, onDiscard]);
 
-  const sortedEvents = useMemo(() => {
-    return [...events].sort((a, b) => -compareYearMonth(a.date, b.date));
-  }, [events]);
+  const sortedOccurrences = useMemo(() => {
+    return [...occurrences].sort((a, b) => -compareYearMonth(a.date, b.date));
+  }, [occurrences]);
 
-  const eventsMap = useMemo(() => {
+  const occurrencesMap = useMemo(() => {
     const map = new Map();
-    events.forEach((ev) => map.set(ev.id, ev));
+    occurrences.forEach((occ) => map.set(occ.id, occ));
     return map;
-  }, [events]);
+  }, [occurrences]);
 
-  const filteredEvents = useMemo(() => {
-    const q = eventQuery.trim().toLowerCase();
-    if (!q) return sortedEvents;
-    return sortedEvents.filter((ev) => {
-      const norm = normalizeYearMonth(ev.date);
+  const filteredOccurrences = useMemo(() => {
+    const q = occurrenceQuery.trim().toLowerCase();
+    if (!q) return sortedOccurrences;
+    return sortedOccurrences.filter((occ) => {
+      const norm = normalizeYearMonth(occ.date);
       return (
-        (ev.title || '').toLowerCase().includes(q) ||
-        (ev.category || '').toLowerCase().includes(q) ||
+        (occ.title || '').toLowerCase().includes(q) ||
+        (occ.category || '').toLowerCase().includes(q) ||
         norm.includes(q) ||
         formatMonthShort(norm).toLowerCase().includes(q)
       );
     });
-  }, [sortedEvents, eventQuery]);
+  }, [sortedOccurrences, occurrenceQuery]);
 
   if (!open) return null;
 
@@ -99,16 +99,16 @@ export default function GoalEditorModal({
     setColor(cat.color);
   };
 
-  const toggleEventId = (evId) => {
+  const toggleOccurrenceId = (occId) => {
     setError('');
-    setEventIds((prev) => {
-      if (prev.includes(evId)) {
-        return prev.filter((id) => id !== evId);
+    setOccurrenceIds((prev) => {
+      if (prev.includes(occId)) {
+        return prev.filter((id) => id !== occId);
       }
-      if (prev.length >= MAX_GOAL_EVENTS) {
+      if (prev.length >= MAX_GOAL_OCCURRENCES) {
         return prev;
       }
-      return [...prev, evId];
+      return [...prev, occId];
     });
   };
 
@@ -137,7 +137,7 @@ export default function GoalEditorModal({
         category,
         color,
         description: description || '<p></p>',
-        eventIds: eventIds.slice(0, MAX_GOAL_EVENTS),
+        occurrenceIds: occurrenceIds.slice(0, MAX_GOAL_OCCURRENCES),
         hasBeenEdited: Boolean(initialGoal),
         created_date: initialGoal
           ? initialGoal.created_date || initialGoal.edited_date || todayFormatted
@@ -346,19 +346,19 @@ export default function GoalEditorModal({
           <div className="space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="text-xs font-bold text-[#444444]">
-                Eventos asociados ({eventIds.length}/{MAX_GOAL_EVENTS})
+                Acontecimientos asociados ({occurrenceIds.length}/{MAX_GOAL_OCCURRENCES})
               </label>
               <span className="text-[11px] text-[#888888]">
-                Puedes vincular hasta {MAX_GOAL_EVENTS} eventos relacionados
+                Puedes vincular hasta {MAX_GOAL_OCCURRENCES} acontecimientos relacionados
               </span>
             </div>
 
-            {eventIds.length > 0 && (
+            {occurrenceIds.length > 0 && (
               <div className="flex flex-wrap gap-1.5 p-2.5 rounded-[4px] bg-[#F5FAFC] border border-[#D5E2E9]">
-                {eventIds.map((id) => {
-                  const ev = eventsMap.get(id);
-                  if (!ev) return null;
-                  const future = isEventFuture(ev);
+                {occurrenceIds.map((id) => {
+                  const occ = occurrencesMap.get(id);
+                  if (!occ) return null;
+                  const future = isOccurrenceFuture(occ);
                   return (
                     <span
                       key={id}
@@ -370,20 +370,20 @@ export default function GoalEditorModal({
                     >
                       <span
                         className={`w-1.5 self-stretch shrink-0 ${future ? 'tw-future-stripe' : ''}`}
-                        style={{ backgroundColor: ev.color || '#0084B4' }}
+                        style={{ backgroundColor: occ.color || '#0084B4' }}
                       />
                       <span className="px-2 py-1 text-[#222222] max-w-[200px] truncate">
-                        {ev.title}
+                        {occ.title}
                       </span>
                       <span className="text-[10px] text-[#778899] pr-1.5">
-                        ({formatMonthShort(normalizeYearMonth(ev.date))})
+                        ({formatMonthShort(normalizeYearMonth(occ.date))})
                       </span>
                       <button
                         type="button"
-                        onClick={() => toggleEventId(id)}
+                        onClick={() => toggleOccurrenceId(id)}
                         className="px-1.5 py-1 text-[#888888] hover:text-[#BD362F] hover:bg-[#FDF2F2] transition-colors cursor-pointer"
-                        title="Quitar evento"
-                        aria-label={`Quitar ${ev.title}`}
+                        title="Quitar acontecimiento"
+                        aria-label={`Quitar ${occ.title}`}
                       >
                         <X size={12} />
                       </button>
@@ -402,33 +402,33 @@ export default function GoalEditorModal({
                   />
                   <input
                     type="text"
-                    value={eventQuery}
-                    onChange={(e) => setEventQuery(e.target.value)}
-                    placeholder="Buscar eventos por título, categoría o fecha..."
+                    value={occurrenceQuery}
+                    onChange={(e) => setOccurrenceQuery(e.target.value)}
+                    placeholder="Buscar acontecimientos por título, categoría o fecha..."
                     className="tw-input w-full pl-8 pr-3 py-1 text-xs"
                   />
                 </div>
               </div>
 
               <div className="max-h-48 overflow-y-auto divide-y divide-[#E8EEF2] bg-white">
-                {filteredEvents.length === 0 ? (
+                {filteredOccurrences.length === 0 ? (
                   <div className="p-4 text-center text-xs text-[#888888]">
-                    {events.length === 0
-                      ? 'Aún no hay eventos creados para asociar.'
-                      : 'No se encontraron eventos con esa búsqueda.'}
+                    {occurrences.length === 0
+                      ? 'Aún no hay acontecimientos creados para asociar.'
+                      : 'No se encontraron acontecimientos con esa búsqueda.'}
                   </div>
                 ) : (
-                  filteredEvents.map((ev) => {
-                    const selected = eventIds.includes(ev.id);
-                    const limitReached = eventIds.length >= MAX_GOAL_EVENTS && !selected;
-                    const future = isEventFuture(ev);
+                  filteredOccurrences.map((occ) => {
+                    const selected = occurrenceIds.includes(occ.id);
+                    const limitReached = occurrenceIds.length >= MAX_GOAL_OCCURRENCES && !selected;
+                    const future = isOccurrenceFuture(occ);
 
                     return (
                       <button
-                        key={ev.id}
+                        key={occ.id}
                         type="button"
                         disabled={limitReached}
-                        onClick={() => toggleEventId(ev.id)}
+                        onClick={() => toggleOccurrenceId(occ.id)}
                         className={`w-full px-3 py-2 flex items-center gap-2.5 text-left transition-colors ${
                           selected
                             ? 'bg-[#EDF6FA] hover:bg-[#E2F1F8]'
@@ -450,17 +450,17 @@ export default function GoalEditorModal({
                           className={`w-1.5 h-4 rounded-[1px] shrink-0 ${
                             future ? 'tw-future-stripe' : ''
                           }`}
-                          style={{ backgroundColor: ev.color || '#0084B4' }}
+                          style={{ backgroundColor: occ.color || '#0084B4' }}
                         />
                         <SmartEllipsis
                           as="span"
                           lines={1}
-                          text={ev.title}
+                          text={occ.title}
                           className="text-xs font-bold text-[#222222] min-w-0 flex-1"
                         />
                         <span className="inline-flex items-center gap-1 text-[11px] text-[#667788] shrink-0">
                           <CalendarDays size={11} />
-                          <span>{formatMonthShort(normalizeYearMonth(ev.date))}</span>
+                          <span>{formatMonthShort(normalizeYearMonth(occ.date))}</span>
                         </span>
                       </button>
                     );

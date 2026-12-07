@@ -2,33 +2,33 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { X, Save, ImagePlus, Link2, Trash2, Plus, Crop, Clock } from 'lucide-react';
 import RichTextEditor from './RichTextEditor';
 import ImageCropperModal from './ImageCropperModal';
-import { DEFAULT_EVENT_CATEGORIES, getCategoryBadgeStyle } from '../utils/constants';
+import { DEFAULT_OCCURRENCE_CATEGORIES, getCategoryBadgeStyle } from '../utils/constants';
 import {
   formatEditedDate,
   getCurrentYearMonth,
   hasCrossedMonthMidpoint,
-  isEventFuture,
-  isEventUpcomingSoon,
+  isOccurrenceFuture,
+  isOccurrenceUpcomingSoon,
   normalizeYearMonth
 } from '../utils/dates';
 import { ensureHtml } from '../utils/html';
 import { uploadImage, ingestImageUrl } from '../utils/storage';
 
-export default function EventEditorModal({
+export default function OccurrenceEditorModal({
   open,
-  initialEvent,
+  initialOccurrence,
   defaultDate,
   ratings = [],
-  categories = DEFAULT_EVENT_CATEGORIES,
+  categories = DEFAULT_OCCURRENCE_CATEGORIES,
   onManageCategories,
   onSave,
   onDiscard
 }) {
-  const isEditing = Boolean(initialEvent);
+  const isEditing = Boolean(initialOccurrence);
   const fileInputRef = useRef(null);
   const objectUrlsRef = useRef([]);
 
-  const fallbackCat = categories[4] || categories[0] || DEFAULT_EVENT_CATEGORIES[0];
+  const fallbackCat = categories[4] || categories[0] || DEFAULT_OCCURRENCE_CATEGORIES[0];
 
   const [title, setTitle] = useState('');
   const [date, setDate] = useState(getCurrentYearMonth());
@@ -54,20 +54,20 @@ export default function EventEditorModal({
     if (!open) return;
     revokeDraftObjectUrls();
 
-    const targetDate = initialEvent
-      ? normalizeYearMonth(initialEvent.date)
+    const targetDate = initialOccurrence
+      ? normalizeYearMonth(initialOccurrence.date)
       : normalizeYearMonth(defaultDate || getCurrentYearMonth());
 
-    setTitle(initialEvent?.title || '');
+    setTitle(initialOccurrence?.title || '');
     setDate(targetDate);
-    setCategory(initialEvent?.category || fallbackCat.name);
-    setColor(initialEvent?.color || fallbackCat.color);
-    setIsFuture(initialEvent ? isEventFuture(initialEvent) : false);
-    setDescription(ensureHtml(initialEvent?.description || ''));
-    setFutureDescription(ensureHtml(initialEvent?.futureDescription || ''));
+    setCategory(initialOccurrence?.category || fallbackCat.name);
+    setColor(initialOccurrence?.color || fallbackCat.color);
+    setIsFuture(initialOccurrence ? isOccurrenceFuture(initialOccurrence) : false);
+    setDescription(ensureHtml(initialOccurrence?.description || ''));
+    setFutureDescription(ensureHtml(initialOccurrence?.futureDescription || ''));
     setImages(
-      Array.isArray(initialEvent?.images)
-        ? initialEvent.images.map((img, idx) => ({
+      Array.isArray(initialOccurrence?.images)
+        ? initialOccurrence.images.map((img, idx) => ({
             id: img.id || `img-${Date.now()}-${idx}`,
             url: img.url,
             caption: img.caption || '',
@@ -86,7 +86,7 @@ export default function EventEditorModal({
     setRatingInput(
       existingMonthRating ? String(Number(existingMonthRating.happiness).toFixed(2)) : ''
     );
-  }, [open, initialEvent, defaultDate, ratings]);
+  }, [open, initialOccurrence, defaultDate, ratings]);
 
   useEffect(() => {
     return () => revokeDraftObjectUrls();
@@ -118,7 +118,7 @@ export default function EventEditorModal({
   const dateCrossedMidpoint = useMemo(() => hasCrossedMonthMidpoint(date), [date]);
   const effectiveIsFuture = isFuture && !dateCrossedMidpoint;
   const willBeUpcomingSoon = useMemo(
-    () => effectiveIsFuture && isEventUpcomingSoon({ date, isFuture: true }),
+    () => effectiveIsFuture && isOccurrenceUpcomingSoon({ date, isFuture: true }),
     [effectiveIsFuture, date]
   );
 
@@ -206,7 +206,7 @@ export default function EventEditorModal({
     e.preventDefault();
     const trimmedTitle = title.trim();
     if (!trimmedTitle) {
-      setError('El título del evento es obligatorio.');
+      setError('El título del acontecimiento es obligatorio.');
       return;
     }
 
@@ -233,14 +233,14 @@ export default function EventEditorModal({
       const resolvedImages = [];
       for (const img of images) {
         if (img.file) {
-          const uploaded = await uploadImage(img.file, { kind: 'event' });
+          const uploaded = await uploadImage(img.file, { kind: 'occurrence' });
           resolvedImages.push({
             id: img.id,
             url: uploaded.url,
             caption: img.caption.trim()
           });
         } else if (img.url) {
-          const ingested = await ingestImageUrl(img.url, { kind: 'event' });
+          const ingested = await ingestImageUrl(img.url, { kind: 'occurrence' });
           resolvedImages.push({
             id: img.id,
             url: ingested.url,
@@ -250,31 +250,31 @@ export default function EventEditorModal({
       }
 
       const todayFormatted = formatEditedDate(new Date());
-      const eventPayload = {
-        id: initialEvent?.id || `evt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+      const occurrencePayload = {
+        id: initialOccurrence?.id || `occ-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
         date: normDate,
         title: trimmedTitle,
         category,
         color,
         isFuture: isFuture && !hasCrossedMonthMidpoint(normDate),
-        hasBeenEdited: Boolean(initialEvent),
-        created_date: initialEvent
-          ? initialEvent.created_date || initialEvent.edited_date || todayFormatted
+        hasBeenEdited: Boolean(initialOccurrence),
+        created_date: initialOccurrence
+          ? initialOccurrence.created_date || initialOccurrence.edited_date || todayFormatted
           : todayFormatted,
-        edited_date: initialEvent ? todayFormatted : '',
+        edited_date: initialOccurrence ? todayFormatted : '',
         description: description || '<p></p>',
         futureDescription: futureDescription || '<p></p>',
         images: resolvedImages
       };
 
       await onSave({
-        event: eventPayload,
+        occurrence: occurrencePayload,
         ratingUpdate: parsedRating !== null ? { date: normDate, happiness: parsedRating } : null
       });
 
       revokeDraftObjectUrls();
     } catch (err) {
-      setError(err.message || 'No se pudo guardar el evento.');
+      setError(err.message || 'No se pudo guardar el acontecimiento.');
       setSaving(false);
     }
   };
@@ -289,7 +289,7 @@ export default function EventEditorModal({
         <div className="tw-modal-header px-5 py-3.5 flex items-center justify-between shrink-0">
           <div>
             <h2 className="tw-emboss text-[16px] font-bold text-[#222222]">
-              {isEditing ? 'Editar evento' : 'Crear nuevo evento'}
+              {isEditing ? 'Editar acontecimiento' : 'Crear nuevo acontecimiento'}
             </h2>
             <p className="text-[11px] text-[#666666] mt-0.5">
               Los cambios se guardan de inmediato al pulsar Guardar. Si descartas, no cambia nada.
@@ -316,7 +316,7 @@ export default function EventEditorModal({
           <div className="grid grid-cols-1 md:grid-cols-12 gap-3.5">
             <div className="md:col-span-6">
               <label className="block text-xs font-bold text-[#444444] mb-1">
-                Título del evento
+                Título del acontecimiento
               </label>
               <input
                 type="text"
@@ -384,7 +384,7 @@ export default function EventEditorModal({
                   className="w-4 h-4 accent-[#0084B4] rounded cursor-pointer disabled:cursor-not-allowed"
                 />
                 <span className="text-xs font-bold text-[#222222]">
-                  Evento futuro
+                  Acontecimiento futuro
                 </span>
               </label>
 
@@ -392,7 +392,7 @@ export default function EventEditorModal({
                 {effectiveIsFuture && (
                   <span className="tw-future-badge inline-flex items-center gap-1 px-2 py-0.5 rounded-[3px] text-[11px] font-bold">
                     <Clock size={11} />
-                    <span>Evento futuro</span>
+                    <span>Acontecimiento futuro</span>
                   </span>
                 )}
                 {willBeUpcomingSoon && (
@@ -405,10 +405,10 @@ export default function EventEditorModal({
             </div>
             <p className="text-[11px] text-[#667788] mt-1">
               {dateCrossedMidpoint
-                ? 'Este mes ya cruzó su mitad, así que el evento se trata como pasado/presente automáticamente.'
+                ? 'Este mes ya cruzó su mitad, así que el acontecimiento se trata como pasado/presente automáticamente.'
                 : effectiveIsFuture
-                ? 'Se mostrará su descripción futura con estilo propio; al cruzar la mitad del mes pasará a evento normal.'
-                : 'Actívalo si este evento aún no ocurre para redactar una descripción futura alternativa.'}
+                ? 'Se mostrará su descripción futura con estilo propio; al cruzar la mitad del mes pasará a acontecimiento normal.'
+                : 'Actívalo si este acontecimiento aún no ocurre para redactar una descripción futura alternativa.'}
             </p>
           </div>
 
@@ -481,7 +481,7 @@ export default function EventEditorModal({
                 variant="future"
                 value={futureDescription}
                 onChange={setFutureDescription}
-                placeholder="Describe tus planes, expectativas o cómo imaginas este evento futuro..."
+                placeholder="Describe tus planes, expectativas o cómo imaginas este acontecimiento futuro..."
               />
             </div>
           ) : (
@@ -604,7 +604,7 @@ export default function EventEditorModal({
                             setCropTarget({
                               id: img.id,
                               url: img.url,
-                              fileName: img.file?.name || `evento-${img.id}.png`
+                              fileName: img.file?.name || `acontecimiento-${img.id}.webp`
                             })
                           }
                           className="tw-btn-secondary inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold cursor-pointer"
@@ -663,10 +663,10 @@ export default function EventEditorModal({
       <ImageCropperModal
         open={Boolean(cropTarget)}
         imageSrc={cropTarget?.url || ''}
-        fileName={cropTarget?.fileName || 'evento.png'}
+        fileName={cropTarget?.fileName || 'acontecimiento.webp'}
         defaultAspect={null}
         preserveAlpha={false}
-        title="Recortar imagen del evento"
+        title="Recortar imagen del acontecimiento"
         onApply={handleApplyCrop}
         onCancel={() => setCropTarget(null)}
       />

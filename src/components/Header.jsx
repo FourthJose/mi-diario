@@ -5,18 +5,18 @@ import {
   Gauge,
   Users,
   CheckSquare,
-  Plus,
   Smile,
   Paintbrush,
   Eye,
   Crown,
-  Shield
+  Shield,
+  CalendarClock
 } from 'lucide-react';
 
 export default function Header({
   activeTab,
   onTabChange,
-  eventsCount,
+  occurrencesCount,
   ratingsCount,
   charactersCount,
   goalsCount,
@@ -24,16 +24,15 @@ export default function Header({
   canEditDiary = false,
   userProfile = null,
   onOpenAccount,
-  onToggleEditMode,
-  onNewEvent,
-  onNewRating
+  onToggleEditMode
 }) {
   const tabs = [
     { id: 'grafica', label: 'Gráfica', icon: BarChart3 },
-    { id: 'eventos', label: 'Eventos', icon: CalendarDays, count: eventsCount },
+    { id: 'acontecimientos', label: 'Acontecimientos', icon: CalendarDays, count: occurrencesCount },
     { id: 'ratings', label: 'Ratings', icon: Gauge, count: ratingsCount },
     { id: 'personajes', label: 'Mis personajes', icon: Users, count: charactersCount },
-    { id: 'objetivos', label: 'Objetivos', icon: CheckSquare, count: goalsCount }
+    { id: 'objetivos', label: 'Objetivos', icon: CheckSquare, count: goalsCount },
+    { id: 'agenda', label: 'Agenda', icon: CalendarClock }
   ];
 
   const renderTabs = () =>
@@ -45,7 +44,7 @@ export default function Header({
           key={tab.id}
           type="button"
           onClick={() => onTabChange(tab.id)}
-          className={`inline-flex items-center gap-1.5 px-2.5 xl:px-3 py-2 lg:py-3 text-[12px] font-bold whitespace-nowrap cursor-pointer focus:outline-none focus-visible:outline-none ${
+          className={`inline-flex items-center gap-1 xl:gap-1.5 px-2 xl:px-2.5 py-2 lg:py-3 text-[12px] font-bold whitespace-nowrap cursor-pointer focus:outline-none focus-visible:outline-none ${
             active ? 'tw-nav-tab-active' : 'tw-nav-tab'
           }`}
         >
@@ -93,29 +92,6 @@ export default function Header({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 py-1 lg:py-0 shrink-0 lg:justify-self-end">
-            {canEditDiary && editMode && (
-              <>
-                <button
-                  type="button"
-                  onClick={onNewRating}
-                  className="tw-btn-secondary inline-flex items-center gap-1 px-2 xl:px-2.5 py-1.5 text-xs font-bold whitespace-nowrap cursor-pointer focus:outline-none focus-visible:outline-none"
-                >
-                  <Plus size={14} className="shrink-0" />
-                  <span className="sm:hidden">Rating</span>
-                  <span className="hidden sm:inline">Nuevo rating</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={onNewEvent}
-                  className="tw-btn-primary inline-flex items-center gap-1 px-2 xl:px-2.5 py-1.5 text-xs font-bold whitespace-nowrap cursor-pointer focus:outline-none focus-visible:outline-none"
-                >
-                  <Plus size={14} className="shrink-0" />
-                  <span className="sm:hidden">Evento</span>
-                  <span className="hidden sm:inline">Nuevo evento</span>
-                </button>
-              </>
-            )}
-
             {canEditDiary && (
               <button
                 type="button"

@@ -879,3 +879,73 @@ export async function saveAdminHierarchyOrder(orderedAdmins, actor) {
     await batch.commit();
   }
 }
+
+const AGENDA_VIEW_STORAGE_KEY = 'mi_diario_agenda_default_view_v1';
+const AGENDA_WEEK_START_STORAGE_KEY = 'mi_diario_agenda_week_start_v1';
+
+/** Lee la vista predeterminada de Agenda desde localStorage como respaldo rápido ('schedule' | 'calendar'). */
+export function getCachedAgendaDefaultView() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem(AGENDA_VIEW_STORAGE_KEY);
+      if (saved === 'calendar' || saved === 'schedule') return saved;
+    }
+  } catch {
+    // Ignorar si localStorage no está disponible
+  }
+  return 'schedule';
+}
+
+/** Actualiza la vista predeterminada de Agenda ('schedule' | 'calendar') en el perfil de Firestore. */
+export async function updateAgendaDefaultView(uid, view) {
+  const normalized = view === 'calendar' ? 'calendar' : 'schedule';
+  const updatedAt = new Date().toISOString();
+  await updateDoc(doc(db, 'users', uid), {
+    agendaDefaultView: normalized,
+    updatedAt
+  });
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(AGENDA_VIEW_STORAGE_KEY, normalized);
+    }
+  } catch {
+    // Ignorar si localStorage no está disponible
+  }
+  return { agendaDefaultView: normalized, updatedAt };
+}
+
+function normalizeAgendaWeekStart(val) {
+  const n = Number(val);
+  return Number.isInteger(n) && n >= 0 && n <= 6 ? n : 0;
+}
+
+/** Lee el día de inicio de la semana de Agenda desde localStorage como respaldo rápido (0=Lunes .. 6=Domingo). */
+export function getCachedAgendaWeekStart() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem(AGENDA_WEEK_START_STORAGE_KEY);
+      if (saved !== null) return normalizeAgendaWeekStart(saved);
+    }
+  } catch {
+    // Ignorar si localStorage no está disponible
+  }
+  return 0;
+}
+
+/** Actualiza el día de inicio de la semana (0=Lunes .. 6=Domingo) en el perfil de Firestore. */
+export async function updateAgendaWeekStart(uid, weekStart) {
+  const normalized = normalizeAgendaWeekStart(weekStart);
+  const updatedAt = new Date().toISOString();
+  await updateDoc(doc(db, 'users', uid), {
+    agendaWeekStart: normalized,
+    updatedAt
+  });
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(AGENDA_WEEK_START_STORAGE_KEY, String(normalized));
+    }
+  } catch {
+    // Ignorar si localStorage no está disponible
+  }
+  return { agendaWeekStart: normalized, updatedAt };
+}

@@ -45,7 +45,7 @@ function ToolbarButton({ active, disabled, onClick, title, children }) {
 export default function RichTextEditor({
   value,
   onChange,
-  placeholder = 'Escribe los detalles de este evento...',
+  placeholder = 'Escribe los detalles de este acontecimiento...',
   variant = 'default'
 }) {
   const isFutureVariant = variant === 'future';

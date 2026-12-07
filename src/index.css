@@ -354,13 +354,13 @@
   height: 0;
 }
 
-/* Puntos de eventos en la gráfica */
-.tw-event-dot {
+/* Puntos de acontecimientos en la gráfica */
+.tw-occurrence-dot {
   cursor: pointer;
   outline: none;
 }
 
-/* Eventos futuros y próximos a suceder (estética Twitter 2010) */
+/* Acontecimientos futuros y próximos a suceder (estética Twitter 2010) */
 .tw-future-badge {
   background: linear-gradient(to bottom, #EEF8FD 0%, #D7EDF9 100%);
   border: 1px dashed #6FAED0;

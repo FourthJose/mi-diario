@@ -67,7 +67,7 @@ function renderToCanvas(imageEl, width, height) {
  * Comprime cualquier Blob o File de imagen a WebP usando el perfil adaptativo compartido.
  * Devuelve metadatos listos para guardar en Firestore (`media/{mediaId}`).
  */
-export async function compressImageBlob(blobOrFile, kind = 'event') {
+export async function compressImageBlob(blobOrFile, kind = 'occurrence') {
   if (!blobOrFile) {
     throw new Error('Archivo de imagen inválido.');
   }
@@ -166,7 +166,7 @@ async function fetchImageBlob(url) {
 }
 
 /** Descarga una imagen desde URL (o data URL) y la comprime a WebP con el algoritmo unificado. */
-export async function fetchAndCompressImageUrl(url, kind = 'event') {
+export async function fetchAndCompressImageUrl(url, kind = 'occurrence') {
   const blob = await fetchImageBlob(url);
   return compressImageBlob(blob, kind);
 }

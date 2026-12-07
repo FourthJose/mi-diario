@@ -49,7 +49,7 @@ service cloud.firestore {
       allow read: if isApproved();
       allow write: if canEditDiary();
     }
-    match /events/{docId} {
+    match /occurrences/{docId} {
       allow read: if isApproved();
       allow write: if canEditDiary();
     }
@@ -61,7 +61,7 @@ service cloud.firestore {
       allow read: if isApproved();
       allow write: if canEditDiary();
     }
-    match /eventCategories/{docId} {
+    match /occurrenceCategories/{docId} {
       allow read: if isApproved();
       allow write: if canEditDiary();
     }
@@ -74,6 +74,14 @@ service cloud.firestore {
       allow write: if canEditDiary();
     }
     match /media/{docId} {
+      allow read: if isApproved();
+      allow write: if canEditDiary();
+    }
+    match /schedules/{docId} {
+      allow read: if isApproved();
+      allow write: if canEditDiary();
+    }
+    match /agendaEvents/{docId} {
       allow read: if isApproved();
       allow write: if canEditDiary();
     }
@@ -135,11 +143,22 @@ service cloud.firestore {
           )
         )
         ||
-        // 2. Auto-edición del propio perfil (solo username, photoUrl, activeSessions, updatedAt)
+        // 2. Auto-edición del propio perfil (solo username, photoUrl, activeSessions, agendaDefaultView, updatedAt)
         (
           request.auth.uid == uid
           && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['username', 'usernameLower', 'lastUsernameChangeAt', 'photoUrl', 'activeSessions', 'updatedAt'])
+            .hasOnly(['username', 'usernameLower', 'lastUsernameChangeAt', 'photoUrl', 'activeSessions', 'agendaDefaultView', 'agendaWeekStart', 'updatedAt'])
+          && (
+            !('agendaDefaultView' in request.resource.data)
+            || request.resource.data.agendaDefaultView == 'schedule'
+            || request.resource.data.agendaDefaultView == 'calendar'
+          )
+          && (
+            !('agendaWeekStart' in request.resource.data)
+            || (request.resource.data.agendaWeekStart is int
+                && request.resource.data.agendaWeekStart >= 0
+                && request.resource.data.agendaWeekStart <= 6)
+          )
           && request.resource.data.uid == resource.data.uid
           && request.resource.data.email == resource.data.email
           && request.resource.data.role == resource.data.role
