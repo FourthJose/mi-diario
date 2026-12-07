@@ -20,89 +20,315 @@ const BASE_FONT_SIZE = 13;
 const MIN_FONT_SIZE = 8;
 const LINE_HEIGHT_RATIO = 1.5;
 const BASE_LINE_HEIGHT = BASE_FONT_SIZE * LINE_HEIGHT_RATIO;
-const VIEW_FOOTER_ESTIMATE = 23;
+const BASE_EXCERPT_MT = 8;
+const BASE_FOOTER_PT = 8;
+const BASE_DATE_FS = 11;
+const BASE_VIEW_FOOTER_H = BASE_FOOTER_PT + 1 + Math.ceil(BASE_DATE_FS * 1.25);
+const SCALABLE_VIEW_H =
+  2 * BASE_LINE_HEIGHT + BASE_EXCERPT_MT + BASE_FOOTER_PT + BASE_DATE_FS * 1.25;
+const BASE_EDIT_FOOTER_SCALABLE_H = BASE_FOOTER_PT + 26;
 
-function DynamicCharacterExcerpt({ text, editMode }) {
-  const containerRef = useRef(null);
-  const [layout, setLayout] = useState(() => ({
+function CharacterCardRightColumn({
+  ch,
+  idx,
+  rank,
+  hasLogo,
+  excerpt,
+  editMode,
+  isReordering,
+  totalCount,
+  onEditCharacter,
+  onDeleteCharacter,
+  moveDraftItem
+}) {
+  const columnRef = useRef(null);
+  const headerRef = useRef(null);
+  const buttonsRef = useRef(null);
+  const fullButtonsBaseWidthRef = useRef(null);
+
+  const initialLayout = {
     lines: editMode ? 5 : 6,
-    fontSize: BASE_FONT_SIZE
-  }));
+    fontSize: BASE_FONT_SIZE,
+    scale: 1,
+    iconOnly: false
+  };
+  const [layout, setLayout] = useState(initialLayout);
+  const layoutRef = useRef(initialLayout);
 
   useLayoutEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
+    const columnEl = columnRef.current;
+    const headerEl = headerRef.current;
+    if (!columnEl || !headerEl) return;
 
     const measure = () => {
-      const availH = el.clientHeight;
-      if (availH <= 0) return;
+      const columnH = columnEl.clientHeight;
+      const columnW = columnEl.clientWidth;
+      const headerH = headerEl.offsetHeight;
+      if (columnH <= 0) return;
 
-      let viewAvailH = availH;
-      if (editMode) {
-        const footerEl = el.nextElementSibling;
-        if (footerEl) {
-          const extraFooterH = Math.max(0, footerEl.offsetHeight - VIEW_FOOTER_ESTIMATE);
-          viewAvailH = availH + extraFooterH;
-        }
-      }
+      const availableBelowHeader = columnH - headerH;
+      const viewAvailAtBase = availableBelowHeader - BASE_EXCERPT_MT - BASE_VIEW_FOOTER_H;
+      const viewLinesAtBase = Math.floor(viewAvailAtBase / BASE_LINE_HEIGHT);
 
-      const viewLinesAtBase = Math.floor(viewAvailH / BASE_LINE_HEIGHT);
       let fontSize;
+      let scale;
       let viewLines;
 
       if (viewLinesAtBase > 2) {
         fontSize = BASE_FONT_SIZE;
+        scale = 1;
         viewLines = viewLinesAtBase;
       } else {
         viewLines = 2;
-        const rawFs = (viewAvailH - 1) / (2 * LINE_HEIGHT_RATIO);
+        const rawScale = (availableBelowHeader - 2) / SCALABLE_VIEW_H;
+        const rawFs = BASE_FONT_SIZE * rawScale;
         fontSize = Math.max(
           MIN_FONT_SIZE,
           Math.min(BASE_FONT_SIZE, Math.floor(rawFs * 2) / 2)
         );
+        scale = fontSize / BASE_FONT_SIZE;
       }
 
       let lines = editMode ? Math.max(1, viewLines - 1) : viewLines;
-      const neededH = lines * fontSize * LINE_HEIGHT_RATIO;
 
-      if (neededH > availH - 0.5) {
-        if (lines > 1) {
-          lines = Math.max(1, Math.floor((availH - 0.5) / (fontSize * LINE_HEIGHT_RATIO)));
-        }
-        if (lines === 1 && fontSize * LINE_HEIGHT_RATIO > availH - 0.5) {
-          fontSize = Math.max(
-            MIN_FONT_SIZE,
-            Math.min(fontSize, Math.floor(((availH - 0.5) / LINE_HEIGHT_RATIO) * 2) / 2)
-          );
+      if (editMode) {
+        const editAvailH =
+          availableBelowHeader -
+          BASE_EXCERPT_MT * scale -
+          (1 + BASE_EDIT_FOOTER_SCALABLE_H * scale);
+        if (lines * fontSize * LINE_HEIGHT_RATIO > editAvailH - 0.5) {
+          if (lines > 1) {
+            lines = Math.max(
+              1,
+              Math.floor((editAvailH - 0.5) / (fontSize * LINE_HEIGHT_RATIO))
+            );
+          }
+          if (lines === 1 && fontSize * LINE_HEIGHT_RATIO > editAvailH - 0.5) {
+            fontSize = Math.max(
+              MIN_FONT_SIZE,
+              Math.min(
+                fontSize,
+                Math.floor(((editAvailH - 0.5) / LINE_HEIGHT_RATIO) * 2) / 2
+              )
+            );
+            scale = fontSize / BASE_FONT_SIZE;
+          }
         }
       }
 
-      setLayout((prev) =>
-        prev.lines === lines && prev.fontSize === fontSize ? prev : { lines, fontSize }
-      );
+      let iconOnly = false;
+      if (editMode && !isReordering && buttonsRef.current) {
+        if (!layoutRef.current.iconOnly && buttonsRef.current.offsetWidth > 0) {
+          fullButtonsBaseWidthRef.current =
+            buttonsRef.current.offsetWidth / (layoutRef.current.scale || 1);
+        }
+        const projectedFullW = (fullButtonsBaseWidthRef.current || 166) * scale;
+        iconOnly = columnW > 0 && projectedFullW > columnW * 0.4;
+      }
+
+      const prev = layoutRef.current;
+      if (
+        prev.lines !== lines ||
+        prev.fontSize !== fontSize ||
+        prev.scale !== scale ||
+        prev.iconOnly !== iconOnly
+      ) {
+        const next = { lines, fontSize, scale, iconOnly };
+        layoutRef.current = next;
+        setLayout(next);
+      }
     };
 
     measure();
 
     if (typeof ResizeObserver !== 'undefined') {
       const ro = new ResizeObserver(measure);
-      ro.observe(el);
+      ro.observe(columnEl);
+      ro.observe(headerEl);
       return () => ro.disconnect();
     }
 
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
-  }, [editMode]);
+  }, [editMode, isReordering]);
 
   return (
-    <div ref={containerRef} className="flex-1 min-h-0 overflow-hidden mt-2">
-      <SmartEllipsis
-        as="p"
-        lines={layout.lines}
-        text={text || ''}
-        className="text-[#555555] leading-[1.5]"
-        style={{ fontSize: `${layout.fontSize}px` }}
-      />
+    <div ref={columnRef} className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
+      <div ref={headerRef} className="flex items-start justify-between gap-2 shrink-0">
+        <div className="min-w-0 flex-1">
+          <SmartEllipsis
+            as="h3"
+            lines={1}
+            text={ch.name}
+            className="text-[15px] font-bold text-[#222222] leading-snug"
+          />
+          {hasLogo ? (
+            <img
+              src={ch.sourceLogo}
+              alt={ch.source || 'Logo de franquicia'}
+              title={ch.source || undefined}
+              draggable={false}
+              className={`h-[22px] w-auto max-w-[180px] object-contain object-left mt-1 block ${
+                isReordering ? 'pointer-events-none select-none' : ''
+              }`}
+            />
+          ) : (
+            ch.source && (
+              <SmartEllipsis
+                as="p"
+                lines={1}
+                text={ch.source}
+                className="text-[12px] font-normal text-[#888888] mt-0.5 leading-snug"
+              />
+            )
+          )}
+        </div>
+
+        {isReordering ? (
+          <span className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded-[3px] bg-gradient-to-b from-[#F4FAFD] to-[#DCEEF7] border border-[#9EC9DF] shadow-[inset_0_1px_0_#FFFFFF] text-[11px] leading-none font-bold text-[#0084B4] shrink-0">
+            <GripVertical size={12} className="shrink-0" />
+            <span className="leading-none tabular-nums translate-y-[0.5px]">
+              #{idx + 1}
+            </span>
+          </span>
+        ) : (
+          <span
+            className={`inline-flex items-center justify-center px-2 py-1 rounded-[3px] border text-[11px] leading-none font-bold shrink-0 ${getCharacterRankBadgeClass(
+              rank
+            )}`}
+            title={`Puesto #${rank}`}
+          >
+            <span className="leading-none tabular-nums translate-y-[0.5px]">
+              #{rank}
+            </span>
+          </span>
+        )}
+      </div>
+
+      <div
+        className="flex-1 min-h-0 overflow-hidden"
+        style={{ marginTop: `${(BASE_EXCERPT_MT * layout.scale).toFixed(1)}px` }}
+      >
+        <SmartEllipsis
+          as="p"
+          lines={layout.lines}
+          text={excerpt || ''}
+          className="text-[#555555] leading-[1.5]"
+          style={{ fontSize: `${layout.fontSize}px` }}
+        />
+      </div>
+
+      <div
+        className="shrink-0 mt-auto border-t border-[#EDF3F6] flex flex-nowrap items-center justify-between"
+        style={{
+          paddingTop: `${(BASE_FOOTER_PT * layout.scale).toFixed(1)}px`,
+          gap: `${(8 * layout.scale).toFixed(1)}px`
+        }}
+      >
+        <SmartEllipsis
+          as="span"
+          lines={1}
+          text={
+            ch.hasBeenEdited
+              ? `Editado el ${ch.edited_date || ch.created_date || '—'}`
+              : `Añadido el ${ch.created_date || ch.edited_date || '—'}`
+          }
+          className="text-[#999999] leading-tight min-w-0 flex-1"
+          style={{ fontSize: `${(BASE_DATE_FS * layout.scale).toFixed(2)}px` }}
+        />
+
+        {editMode &&
+          (isReordering ? (
+            <div
+              className="flex items-center shrink-0"
+              style={{ gap: `${(6 * layout.scale).toFixed(1)}px` }}
+            >
+              <button
+                type="button"
+                disabled={idx === 0}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  moveDraftItem(idx, idx - 1);
+                }}
+                className="tw-btn-secondary inline-flex items-center font-bold disabled:opacity-40 cursor-pointer"
+                style={{
+                  padding: `${(4 * layout.scale).toFixed(1)}px ${(8 * layout.scale).toFixed(1)}px`,
+                  fontSize: `${(12 * layout.scale).toFixed(2)}px`,
+                  gap: `${(2 * layout.scale).toFixed(1)}px`
+                }}
+                title="Mover antes"
+              >
+                <ChevronLeft size={Math.max(9, Math.round(13 * layout.scale))} />
+                <span>Subir</span>
+              </button>
+              <button
+                type="button"
+                disabled={idx === totalCount - 1}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  moveDraftItem(idx, idx + 1);
+                }}
+                className="tw-btn-secondary inline-flex items-center font-bold disabled:opacity-40 cursor-pointer"
+                style={{
+                  padding: `${(4 * layout.scale).toFixed(1)}px ${(8 * layout.scale).toFixed(1)}px`,
+                  fontSize: `${(12 * layout.scale).toFixed(2)}px`,
+                  gap: `${(2 * layout.scale).toFixed(1)}px`
+                }}
+                title="Mover después"
+              >
+                <span>Bajar</span>
+                <ChevronRight size={Math.max(9, Math.round(13 * layout.scale))} />
+              </button>
+            </div>
+          ) : (
+            <div
+              ref={buttonsRef}
+              className="flex items-center shrink-0"
+              style={{ gap: `${(6 * layout.scale).toFixed(1)}px` }}
+            >
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEditCharacter(ch);
+                }}
+                className="tw-btn-secondary inline-flex items-center justify-center font-bold cursor-pointer"
+                style={{
+                  padding: layout.iconOnly
+                    ? `${(4 * layout.scale).toFixed(1)}px ${(6 * layout.scale).toFixed(1)}px`
+                    : `${(4 * layout.scale).toFixed(1)}px ${(10 * layout.scale).toFixed(1)}px`,
+                  fontSize: `${(12 * layout.scale).toFixed(2)}px`,
+                  gap: `${(4 * layout.scale).toFixed(1)}px`
+                }}
+                title="Editar"
+                aria-label="Editar"
+              >
+                <Pencil size={Math.max(9, Math.round(12 * layout.scale))} />
+                {!layout.iconOnly && <span>Editar</span>}
+              </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDeleteCharacter(ch);
+                }}
+                className="tw-btn-danger inline-flex items-center justify-center font-bold cursor-pointer"
+                style={{
+                  padding: layout.iconOnly
+                    ? `${(4 * layout.scale).toFixed(1)}px ${(6 * layout.scale).toFixed(1)}px`
+                    : `${(4 * layout.scale).toFixed(1)}px ${(10 * layout.scale).toFixed(1)}px`,
+                  fontSize: `${(12 * layout.scale).toFixed(2)}px`,
+                  gap: `${(4 * layout.scale).toFixed(1)}px`
+                }}
+                title="Eliminar"
+                aria-label="Eliminar"
+              >
+                <Trash2 size={Math.max(9, Math.round(12 * layout.scale))} />
+                {!layout.iconOnly && <span>Eliminar</span>}
+              </button>
+            </div>
+          ))}
+      </div>
     </div>
   );
 }
@@ -524,135 +750,19 @@ export default function CharactersView({
                       )}
                     </div>
 
-                    <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
-                      <div className="flex items-start justify-between gap-2 shrink-0">
-                        <div className="min-w-0 flex-1">
-                          <SmartEllipsis
-                            as="h3"
-                            lines={1}
-                            text={ch.name}
-                            className="text-[15px] font-bold text-[#222222] leading-snug"
-                          />
-                          {hasLogo ? (
-                            <img
-                              src={ch.sourceLogo}
-                              alt={ch.source || 'Logo de franquicia'}
-                              title={ch.source || undefined}
-                              draggable={false}
-                              className={`h-[22px] w-auto max-w-[180px] object-contain object-left mt-1 block ${
-                                isReordering ? 'pointer-events-none select-none' : ''
-                              }`}
-                            />
-                          ) : (
-                            ch.source && (
-                              <SmartEllipsis
-                                as="p"
-                                lines={1}
-                                text={ch.source}
-                                className="text-[12px] font-normal text-[#888888] mt-0.5 leading-snug"
-                              />
-                            )
-                          )}
-                        </div>
-
-                        {isReordering ? (
-                          <span className="inline-flex items-center justify-center gap-1 px-2 py-1 rounded-[3px] bg-gradient-to-b from-[#F4FAFD] to-[#DCEEF7] border border-[#9EC9DF] shadow-[inset_0_1px_0_#FFFFFF] text-[11px] leading-none font-bold text-[#0084B4] shrink-0">
-                            <GripVertical size={12} className="shrink-0" />
-                            <span className="leading-none tabular-nums translate-y-[0.5px]">
-                              #{idx + 1}
-                            </span>
-                          </span>
-                        ) : (
-                          (() => {
-                            const rank = rankById.get(ch.id) || idx + 1;
-                            return (
-                              <span
-                                className={`inline-flex items-center justify-center px-2 py-1 rounded-[3px] border text-[11px] leading-none font-bold shrink-0 ${getCharacterRankBadgeClass(
-                                  rank
-                                )}`}
-                                title={`Puesto #${rank}`}
-                              >
-                                <span className="leading-none tabular-nums translate-y-[0.5px]">
-                                  #{rank}
-                                </span>
-                              </span>
-                            );
-                          })()
-                        )}
-                      </div>
-
-                      <DynamicCharacterExcerpt text={excerpt || ''} editMode={editMode} />
-
-                      <div className="shrink-0 mt-auto pt-2 border-t border-[#EDF3F6] flex flex-wrap items-center justify-between gap-2">
-                        <SmartEllipsis
-                          as="span"
-                          lines={1}
-                          text={
-                            ch.hasBeenEdited
-                              ? `Editado el ${ch.edited_date || ch.created_date || '—'}`
-                              : `Añadido el ${ch.created_date || ch.edited_date || '—'}`
-                          }
-                          className="text-[11px] text-[#999999] leading-tight min-w-0 flex-1"
-                        />
-
-                        {editMode &&
-                          (isReordering ? (
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled={idx === 0}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  moveDraftItem(idx, idx - 1);
-                                }}
-                                className="tw-btn-secondary inline-flex items-center gap-0.5 px-2 py-1 text-xs font-bold disabled:opacity-40 cursor-pointer"
-                                title="Mover antes"
-                              >
-                                <ChevronLeft size={13} />
-                                <span>Subir</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={idx === filteredCharacters.length - 1}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  moveDraftItem(idx, idx + 1);
-                                }}
-                                className="tw-btn-secondary inline-flex items-center gap-0.5 px-2 py-1 text-xs font-bold disabled:opacity-40 cursor-pointer"
-                                title="Mover después"
-                              >
-                                <span>Bajar</span>
-                                <ChevronRight size={13} />
-                              </button>
-                            </div>
-                          ) : (
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onEditCharacter(ch);
-                                }}
-                                className="tw-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold cursor-pointer"
-                              >
-                                <Pencil size={12} />
-                                <span>Editar</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onDeleteCharacter(ch);
-                                }}
-                                className="tw-btn-danger inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold cursor-pointer"
-                              >
-                                <Trash2 size={12} />
-                                <span>Eliminar</span>
-                              </button>
-                            </div>
-                          ))}
-                      </div>
-                    </div>
+                    <CharacterCardRightColumn
+                      ch={ch}
+                      idx={idx}
+                      rank={rankById.get(ch.id) || idx + 1}
+                      hasLogo={hasLogo}
+                      excerpt={excerpt}
+                      editMode={editMode}
+                      isReordering={isReordering}
+                      totalCount={filteredCharacters.length}
+                      onEditCharacter={onEditCharacter}
+                      onDeleteCharacter={onDeleteCharacter}
+                      moveDraftItem={moveDraftItem}
+                    />
                   </div>
                 </article>
               </div>
