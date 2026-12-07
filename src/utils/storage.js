@@ -1,5 +1,19 @@
-import { collection, doc, getDocs, setDoc, writeBatch } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocFromServer,
+  getDocs,
+  getDocsFromServer,
+  setDoc,
+  writeBatch
+} from 'firebase/firestore';
 import { db } from './firebase.js';
+import {
+  clearDiaryLocalCache,
+  readCachedDiarySnapshot,
+  writeCachedDiaryCollections
+} from './localCache.js';
 import { DEFAULT_OCCURRENCE_CATEGORIES, DEFAULT_GOAL_CATEGORIES } from './constants.js';
 import { compareYearMonth, getGoalStatus, hasCrossedMonthMidpoint } from './dates.js';
 import { MEDIA_REF_PREFIX } from './imageCompressionConfig.js';
@@ -30,17 +44,55 @@ const ENTITY_COLLECTIONS = [
   COLLECTIONS.agendaEvents
 ];
 
+const ALL_DATA_COLLECTIONS = [...ENTITY_COLLECTIONS, COLLECTIONS.media];
+
+const PAYLOAD_KEY_TO_COLLECTION = {
+  categories: COLLECTIONS.occurrenceCategories,
+  goalCategories: COLLECTIONS.goalCategories,
+  ratings: COLLECTIONS.ratings,
+  occurrences: COLLECTIONS.occurrences,
+  goals: COLLECTIONS.goals,
+  characters: COLLECTIONS.characters,
+  franchiseLogos: COLLECTIONS.characterFranchises,
+  schedules: COLLECTIONS.schedules,
+  agendaEvents: COLLECTIONS.agendaEvents
+};
+
+const MEDIA_BEARING_COLLECTIONS = new Set([
+  COLLECTIONS.occurrences,
+  COLLECTIONS.characters,
+  COLLECTIONS.characterFranchises
+]);
+
+const SYNC_META_REF = doc(db, 'appMeta', 'diarySync');
+
 const mediaRefToDataUrl = new Map();
 const dataUrlToMediaRef = new Map();
 const knownMediaIds = new Set();
 let lastSyncedSnapshot = null;
+let lastSyncedRawDocs = null;
+let currentSyncMeta = null;
+let pendingMediaDirty = false;
+let writeQueue = Promise.resolve();
 
-/** Limpia los cachés locales de media y snapshot al cerrar sesión o cambiar de usuario. */
-export function resetStorageCache() {
+function enqueueWrite(taskFn) {
+  const run = writeQueue.then(taskFn, taskFn);
+  writeQueue = run.catch(() => {});
+  return run;
+}
+
+/** Limpia los cachés locales de media, snapshot y (opcionalmente) IndexedDB al cerrar sesión. */
+export function resetStorageCache({ clearPersistent = false } = {}) {
   mediaRefToDataUrl.clear();
   dataUrlToMediaRef.clear();
   knownMediaIds.clear();
   lastSyncedSnapshot = null;
+  lastSyncedRawDocs = null;
+  currentSyncMeta = null;
+  pendingMediaDirty = false;
+  if (clearPersistent) {
+    clearDiaryLocalCache().catch(() => {});
+  }
 }
 
 function registerMediaPair(mediaId, dataUrl) {
@@ -75,7 +127,10 @@ function stripUndefinedDeep(value) {
   return value;
 }
 
-async function persistCompressedMedia(compressed, { fileName = '', sourceUrl = '' } = {}) {
+async function persistCompressedMedia(
+  compressed,
+  { fileName = '', sourceUrl = '', deferredMediaOps = null } = {}
+) {
   const {
     mediaId,
     mediaRef,
@@ -89,23 +144,30 @@ async function persistCompressedMedia(compressed, { fileName = '', sourceUrl = '
   } = compressed;
 
   if (!knownMediaIds.has(mediaId)) {
-    await setDoc(
-      doc(db, COLLECTIONS.media, mediaId),
-      stripUndefinedDeep({
-        id: mediaId,
-        kind: compressed.kind || 'occurrence',
-        mimeType,
-        dataUrl,
-        width,
-        height,
-        originalBytes,
-        compressedBytes,
-        quality,
-        fileName: fileName || `${mediaId}.webp`,
-        sourceUrl: sourceUrl || '',
-        createdAt: new Date().toISOString()
-      })
-    );
+    const mediaDoc = stripUndefinedDeep({
+      id: mediaId,
+      kind: compressed.kind || 'occurrence',
+      mimeType,
+      dataUrl,
+      width,
+      height,
+      originalBytes,
+      compressedBytes,
+      quality,
+      fileName: fileName || `${mediaId}.webp`,
+      sourceUrl: sourceUrl || '',
+      createdAt: new Date().toISOString()
+    });
+
+    if (deferredMediaOps instanceof Map) {
+      deferredMediaOps.set(mediaId, mediaDoc);
+    } else {
+      await setDoc(doc(db, COLLECTIONS.media, mediaId), mediaDoc);
+      if (lastSyncedRawDocs?.[COLLECTIONS.media]) {
+        lastSyncedRawDocs[COLLECTIONS.media].set(mediaId, mediaDoc);
+      }
+      pendingMediaDirty = true;
+    }
   }
 
   registerMediaPair(mediaId, dataUrl);
@@ -120,7 +182,7 @@ async function persistCompressedMedia(compressed, { fileName = '', sourceUrl = '
   };
 }
 
-async function ensureMediaRef(rawUrl, kind = 'occurrence') {
+async function ensureMediaRef(rawUrl, kind = 'occurrence', deferredMediaOps = null) {
   const trimmed = typeof rawUrl === 'string' ? rawUrl.trim() : '';
   if (!trimmed) return '';
   if (trimmed.startsWith(MEDIA_REF_PREFIX)) return trimmed;
@@ -133,7 +195,7 @@ async function ensureMediaRef(rawUrl, kind = 'occurrence') {
     const blob = await res.blob();
     const compressed = await compressImageBlob(blob, kind);
     compressed.kind = kind;
-    const saved = await persistCompressedMedia(compressed);
+    const saved = await persistCompressedMedia(compressed, { deferredMediaOps });
     return saved.mediaRef;
   }
 
@@ -460,122 +522,99 @@ function normalizeAgendaEvents(rawEvents) {
     }));
 }
 
-function createEmptySnapshot() {
+function createEmptySnapshot(collections = ENTITY_COLLECTIONS) {
   const snap = {};
-  for (const colName of ENTITY_COLLECTIONS) {
+  for (const colName of collections) {
     snap[colName] = new Map();
   }
   return snap;
 }
 
-async function fetchExistingSnapshotFromFirestore() {
-  const snaps = await Promise.all(
-    ENTITY_COLLECTIONS.map((colName) => getDocs(collection(db, colName)))
-  );
-  const snapshot = createEmptySnapshot();
-  ENTITY_COLLECTIONS.forEach((colName, idx) => {
-    for (const docSnap of snaps[idx].docs) {
-      snapshot[colName].set(docSnap.id, JSON.stringify(docSnap.data()));
-    }
-  });
-  return snapshot;
+function mapToPlainDocsRecord(docMap) {
+  const obj = {};
+  if (!(docMap instanceof Map)) return obj;
+  for (const [id, data] of docMap.entries()) {
+    obj[id] = data;
+  }
+  return obj;
 }
 
-async function commitBatchOperations(operations) {
-  const BATCH_LIMIT = 400;
-  for (let i = 0; i < operations.length; i += BATCH_LIMIT) {
-    const chunk = operations.slice(i, i + BATCH_LIMIT);
-    const batch = writeBatch(db);
-    for (const op of chunk) {
-      const ref = doc(db, op.collectionName, op.docId);
-      if (op.type === 'delete') {
-        batch.delete(ref);
-      } else {
-        batch.set(ref, stripUndefinedDeep(op.data));
+function createInitialSyncMeta(baseVersion = 1) {
+  const collections = {};
+  for (const col of ALL_DATA_COLLECTIONS) {
+    collections[col] = baseVersion;
+  }
+  return {
+    version: baseVersion,
+    collections,
+    updatedAt: new Date().toISOString()
+  };
+}
+
+function buildRawDocsState(rawDocsByCol) {
+  const snapshot = createEmptySnapshot(ENTITY_COLLECTIONS);
+  const rawStore = createEmptySnapshot(ALL_DATA_COLLECTIONS);
+
+  for (const colName of ALL_DATA_COLLECTIONS) {
+    const source = rawDocsByCol[colName];
+    if (source instanceof Map) {
+      for (const [id, docData] of source.entries()) {
+        rawStore[colName].set(id, docData);
+        if (colName !== COLLECTIONS.media) {
+          snapshot[colName].set(id, JSON.stringify(docData));
+        }
+      }
+    } else if (source && typeof source === 'object') {
+      for (const [id, docData] of Object.entries(source)) {
+        rawStore[colName].set(id, docData);
+        if (colName !== COLLECTIONS.media) {
+          snapshot[colName].set(id, JSON.stringify(docData));
+        }
       }
     }
-    await batch.commit();
   }
+
+  return { snapshot, rawStore };
 }
 
-function collectMediaRefIfPresent(val, set) {
-  if (typeof val === 'string' && val.startsWith(MEDIA_REF_PREFIX)) {
-    set.add(val.slice(MEDIA_REF_PREFIX.length));
-  }
-}
-
-/** Carga todas las colecciones desde Cloud Firestore e hidrata las imágenes comprimidas. */
-export async function loadData() {
-  const [
-    snapRatings,
-    snapOccurrences,
-    snapCharacters,
-    snapGoals,
-    snapOccurrenceCats,
-    snapGoalCats,
-    snapFranchises,
-    snapSchedules,
-    snapAgendaEvents,
-    snapMedia
-  ] = await Promise.all([
-    getDocs(collection(db, COLLECTIONS.ratings)),
-    getDocs(collection(db, COLLECTIONS.occurrences)),
-    getDocs(collection(db, COLLECTIONS.characters)),
-    getDocs(collection(db, COLLECTIONS.goals)),
-    getDocs(collection(db, COLLECTIONS.occurrenceCategories)),
-    getDocs(collection(db, COLLECTIONS.goalCategories)),
-    getDocs(collection(db, COLLECTIONS.characterFranchises)),
-    getDocs(collection(db, COLLECTIONS.schedules)),
-    getDocs(collection(db, COLLECTIONS.agendaEvents)),
-    getDocs(collection(db, COLLECTIONS.media))
-  ]);
-
+function buildAppDataFromRawDocs(rawDocsByCol) {
   mediaRefToDataUrl.clear();
   dataUrlToMediaRef.clear();
   knownMediaIds.clear();
 
-  for (const mediaDoc of snapMedia.docs) {
-    const data = mediaDoc.data();
-    const id = String(data?.id || mediaDoc.id);
+  const { snapshot, rawStore } = buildRawDocsState(rawDocsByCol);
+
+  for (const [docId, data] of rawStore[COLLECTIONS.media].entries()) {
+    const id = String(data?.id || docId);
     if (typeof data?.dataUrl === 'string' && data.dataUrl) {
       registerMediaPair(id, data.dataUrl);
     }
   }
 
-  const snapshot = createEmptySnapshot();
-  const recordDocs = (colName, docsSnap) => {
-    const list = [];
-    for (const d of docsSnap.docs) {
-      const docData = d.data();
-      snapshot[colName].set(d.id, JSON.stringify(docData));
-      list.push(docData);
-    }
-    return list;
-  };
-
-  const rawRatings = recordDocs(COLLECTIONS.ratings, snapRatings).sort((a, b) =>
+  const rawRatings = Array.from(rawStore[COLLECTIONS.ratings].values()).sort((a, b) =>
     compareYearMonth(a.date, b.date)
   );
-  const rawOccurrences = recordDocs(COLLECTIONS.occurrences, snapOccurrences);
-  const rawCharacters = recordDocs(COLLECTIONS.characters, snapCharacters).sort(
+  const rawOccurrences = Array.from(rawStore[COLLECTIONS.occurrences].values());
+  const rawCharacters = Array.from(rawStore[COLLECTIONS.characters].values()).sort(
     (a, b) => (a.rank ?? Number.MAX_SAFE_INTEGER) - (b.rank ?? Number.MAX_SAFE_INTEGER)
   );
-  const rawGoals = recordDocs(COLLECTIONS.goals, snapGoals);
-  const rawOccurrenceCats = recordDocs(COLLECTIONS.occurrenceCategories, snapOccurrenceCats).sort(
+  const rawGoals = Array.from(rawStore[COLLECTIONS.goals].values());
+  const rawOccurrenceCats = Array.from(
+    rawStore[COLLECTIONS.occurrenceCategories].values()
+  ).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const rawGoalCats = Array.from(rawStore[COLLECTIONS.goalCategories].values()).sort(
     (a, b) => (a.order ?? 0) - (b.order ?? 0)
   );
-  const rawGoalCats = recordDocs(COLLECTIONS.goalCategories, snapGoalCats).sort(
+  const rawFranchises = Array.from(rawStore[COLLECTIONS.characterFranchises].values()).sort(
     (a, b) => (a.order ?? 0) - (b.order ?? 0)
   );
-  const rawFranchises = recordDocs(COLLECTIONS.characterFranchises, snapFranchises).sort(
+  const rawSchedules = Array.from(rawStore[COLLECTIONS.schedules].values()).sort(
     (a, b) => (a.order ?? 0) - (b.order ?? 0)
   );
-  const rawSchedules = recordDocs(COLLECTIONS.schedules, snapSchedules).sort(
-    (a, b) => (a.order ?? 0) - (b.order ?? 0)
-  );
-  const rawAgendaEvents = recordDocs(COLLECTIONS.agendaEvents, snapAgendaEvents);
+  const rawAgendaEvents = Array.from(rawStore[COLLECTIONS.agendaEvents].values());
 
   lastSyncedSnapshot = snapshot;
+  lastSyncedRawDocs = rawStore;
 
   const hydratedOccurrences = rawOccurrences.map((occ) => ({
     ...occ,
@@ -618,138 +657,466 @@ export async function loadData() {
   };
 }
 
-/** Guarda cambios de forma diferencial en Cloud Firestore y elimina media huérfana. */
-export async function saveData(payload) {
-  const prevSnapshot = lastSyncedSnapshot || (await fetchExistingSnapshotFromFirestore());
-
-  const cleanCategories = normalizeCategories(payload.categories);
-  const cleanGoalCategories = normalizeGoalCategories(payload.goalCategories);
-  const cleanRatings = [...(payload.ratings || [])]
-    .map((r) => ({ date: String(r.date), happiness: Number(r.happiness) }))
-    .sort((a, b) => compareYearMonth(a.date, b.date));
-  const { occurrences: cleanOccurrences } = normalizeOccurrences(payload.occurrences || []);
-  const cleanGoals = normalizeGoals(payload.goals || []);
-  const cleanCharacters = normalizeCharacters(payload.characters || []);
-  const cleanFranchises = normalizeFranchiseLogos(payload.franchiseLogos, cleanCharacters, false);
-  const cleanSchedules = normalizeSchedules(payload.schedules || []);
-  const cleanAgendaEvents = normalizeAgendaEvents(payload.agendaEvents || []);
-
-  const referencedMediaIds = new Set();
-
-  const dehydratedOccurrences = await Promise.all(
-    cleanOccurrences.map(async (occ) => {
-      const nextImages = await Promise.all(
-        (occ.images || []).map(async (img, idx) => {
-          const refUrl = await ensureMediaRef(img.url, 'occurrence');
-          collectMediaRefIfPresent(refUrl, referencedMediaIds);
-          return {
-            id: img.id || `img-${idx}`,
-            url: refUrl,
-            caption: img.caption || ''
-          };
-        })
-      );
-      return stripUndefinedDeep({
-        ...occ,
-        images: nextImages
-      });
-    })
+async function fetchExistingSnapshotFromFirestore() {
+  const snaps = await Promise.all(
+    ALL_DATA_COLLECTIONS.map((colName) => getDocs(collection(db, colName)))
   );
-
-  const dehydratedCharacters = await Promise.all(
-    cleanCharacters.map(async (ch, index) => {
-      const imgRef = await ensureMediaRef(ch.image, 'photo');
-      collectMediaRefIfPresent(imgRef, referencedMediaIds);
-      const hasLogo = ch.sourceType === 'image' && Boolean(ch.sourceLogo);
-      const logoRef = hasLogo ? await ensureMediaRef(ch.sourceLogo, 'logo') : '';
-      collectMediaRefIfPresent(logoRef, referencedMediaIds);
-      return stripUndefinedDeep({
-        ...ch,
-        rank: index + 1,
-        image: imgRef,
-        sourceType: hasLogo && logoRef ? 'image' : 'text',
-        sourceLogo: hasLogo ? logoRef : ''
-      });
-    })
-  );
-
-  const dehydratedFranchises = await Promise.all(
-    cleanFranchises.map(async (logo, index) => {
-      const refUrl = await ensureMediaRef(logo.url, 'logo');
-      collectMediaRefIfPresent(refUrl, referencedMediaIds);
-      return stripUndefinedDeep({
-        id: String(logo.id),
-        order: index,
-        name: logo.name || 'Sin nombre',
-        url: refUrl
-      });
-    })
-  );
-
-  const desiredByCollection = {
-    [COLLECTIONS.ratings]: new Map(
-      cleanRatings.map((r) => [String(r.date), stripUndefinedDeep(r)])
-    ),
-    [COLLECTIONS.occurrences]: new Map(
-      dehydratedOccurrences.map((occ) => [String(occ.id), occ])
-    ),
-    [COLLECTIONS.characters]: new Map(
-      dehydratedCharacters.map((ch) => [String(ch.id), ch])
-    ),
-    [COLLECTIONS.goals]: new Map(
-      cleanGoals.map((g) => [String(g.id), stripUndefinedDeep(g)])
-    ),
-    [COLLECTIONS.occurrenceCategories]: new Map(
-      cleanCategories.map((cat, index) => [
-        String(cat.id),
-        stripUndefinedDeep({ id: String(cat.id), order: index, name: cat.name, color: cat.color })
-      ])
-    ),
-    [COLLECTIONS.goalCategories]: new Map(
-      cleanGoalCategories.map((cat, index) => [
-        String(cat.id),
-        stripUndefinedDeep({ id: String(cat.id), order: index, name: cat.name, color: cat.color })
-      ])
-    ),
-    [COLLECTIONS.characterFranchises]: new Map(
-      dehydratedFranchises.map((logo) => [String(logo.id), logo])
-    ),
-    [COLLECTIONS.schedules]: new Map(
-      cleanSchedules.map((sch, index) => [
-        String(sch.id),
-        stripUndefinedDeep({ ...sch, order: index })
-      ])
-    ),
-    [COLLECTIONS.agendaEvents]: new Map(
-      cleanAgendaEvents.map((ev) => [String(ev.id), stripUndefinedDeep(ev)])
-    )
-  };
-
-  const operations = [];
-  const nextSnapshot = createEmptySnapshot();
-
-  for (const colName of ENTITY_COLLECTIONS) {
-    const prevMap = prevSnapshot[colName] || new Map();
-    const desiredMap = desiredByCollection[colName];
-
-    for (const [docId, docData] of desiredMap.entries()) {
-      const serialized = JSON.stringify(docData);
-      nextSnapshot[colName].set(docId, serialized);
-      if (prevMap.get(docId) !== serialized) {
-        operations.push({ type: 'set', collectionName: colName, docId, data: docData });
+  const snapshot = createEmptySnapshot(ENTITY_COLLECTIONS);
+  const rawStore = createEmptySnapshot(ALL_DATA_COLLECTIONS);
+  ALL_DATA_COLLECTIONS.forEach((colName, idx) => {
+    for (const docSnap of snaps[idx].docs) {
+      const data = docSnap.data();
+      rawStore[colName].set(docSnap.id, data);
+      if (colName !== COLLECTIONS.media) {
+        snapshot[colName].set(docSnap.id, JSON.stringify(data));
       }
     }
+  });
+  lastSyncedSnapshot = snapshot;
+  lastSyncedRawDocs = rawStore;
+  return snapshot;
+}
 
-    for (const prevDocId of prevMap.keys()) {
-      if (!desiredMap.has(prevDocId)) {
-        operations.push({ type: 'delete', collectionName: colName, docId: prevDocId });
+async function commitBatchOperations(operations) {
+  if (!operations.length) return;
+  const BATCH_LIMIT = 400;
+  const chunks = [];
+  for (let i = 0; i < operations.length; i += BATCH_LIMIT) {
+    chunks.push(operations.slice(i, i + BATCH_LIMIT));
+  }
+
+  await Promise.all(
+    chunks.map((chunk) => {
+      const batch = writeBatch(db);
+      for (const op of chunk) {
+        const ref = doc(db, op.collectionName, op.docId);
+        if (op.type === 'delete') {
+          batch.delete(ref);
+        } else {
+          batch.set(ref, stripUndefinedDeep(op.data));
+        }
+      }
+      return batch.commit();
+    })
+  );
+}
+
+function collectMediaRefIfPresent(val, set) {
+  if (typeof val === 'string' && val.startsWith(MEDIA_REF_PREFIX)) {
+    set.add(val.slice(MEDIA_REF_PREFIX.length));
+  }
+}
+
+function collectMediaIdsFromRawCollectionDocs(colName, docMap, set) {
+  if (!(docMap instanceof Map)) return;
+  if (colName === COLLECTIONS.occurrences) {
+    for (const occ of docMap.values()) {
+      if (Array.isArray(occ?.images)) {
+        for (const img of occ.images) {
+          collectMediaRefIfPresent(typeof img === 'string' ? img : img?.url, set);
+        }
+      }
+    }
+  } else if (colName === COLLECTIONS.characters) {
+    for (const ch of docMap.values()) {
+      collectMediaRefIfPresent(ch?.image, set);
+      if (ch?.sourceType === 'image') {
+        collectMediaRefIfPresent(ch?.sourceLogo, set);
+      }
+    }
+  } else if (colName === COLLECTIONS.characterFranchises) {
+    for (const logo of docMap.values()) {
+      collectMediaRefIfPresent(logo?.url, set);
+    }
+  }
+}
+
+async function fetchRemoteSyncManifest() {
+  try {
+    const snap = await getDocFromServer(SYNC_META_REF);
+    return {
+      exists: snap.exists(),
+      data: snap.exists() ? snap.data() || null : null,
+      networkError: false
+    };
+  } catch {
+    try {
+      const snap = await getDoc(SYNC_META_REF);
+      return {
+        exists: snap.exists(),
+        data: snap.exists() ? snap.data() || null : null,
+        networkError: false
+      };
+    } catch {
+      return { exists: false, data: null, networkError: true };
+    }
+  }
+}
+
+/**
+ * Carga las colecciones usando caché local en IndexedDB + verificación por manifiesto único (1 lectura):
+ * - Si el caché local está al día con `appMeta/diarySync`: 0 lecturas de colecciones (solo 1 lectura total).
+ * - Si cambiaron colecciones puntuales: descarga únicamente esas colecciones modificadas.
+ * - `onCacheHit(cachedData)` se invoca de inmediato para hidratar la UI sin esperar a la red.
+ */
+export async function loadData({ onCacheHit = null, forceRefresh = false } = {}) {
+  let localCache = null;
+  let hasCompleteCache = false;
+  let cachedAppData = null;
+
+  if (!forceRefresh) {
+    localCache = await readCachedDiarySnapshot();
+    if (
+      localCache?.collections &&
+      ALL_DATA_COLLECTIONS.every((col) => Boolean(localCache.collections[col]?.docs))
+    ) {
+      hasCompleteCache = true;
+      currentSyncMeta = localCache.syncMeta || null;
+      const cachedRaw = {};
+      for (const col of ALL_DATA_COLLECTIONS) {
+        cachedRaw[col] = localCache.collections[col].docs;
+      }
+      cachedAppData = buildAppDataFromRawDocs(cachedRaw);
+      if (typeof onCacheHit === 'function') {
+        onCacheHit(cachedAppData);
       }
     }
   }
 
-  for (const mediaId of Array.from(knownMediaIds)) {
-    if (!referencedMediaIds.has(mediaId)) {
-      operations.push({ type: 'delete', collectionName: COLLECTIONS.media, docId: mediaId });
+  const remoteManifest = await fetchRemoteSyncManifest();
+
+  if (remoteManifest.networkError && hasCompleteCache && cachedAppData) {
+    return { ...cachedAppData, _fromCacheUnchanged: true };
+  }
+
+  const remoteSync = remoteManifest.data;
+  const localSync = localCache?.syncMeta || null;
+
+  if (hasCompleteCache && remoteSync && !forceRefresh) {
+    const sameGlobalVersion =
+      Number(remoteSync.version) > 0 && Number(remoteSync.version) === Number(localSync?.version);
+
+    if (sameGlobalVersion) {
+      return { ...cachedAppData, _fromCacheUnchanged: true };
+    }
+
+    const staleCollections = ALL_DATA_COLLECTIONS.filter((col) => {
+      const remoteColRev = Number(remoteSync.collections?.[col] ?? -1);
+      const localColRev = Number(
+        localSync?.collections?.[col] ?? localCache?.collections?.[col]?.revision ?? -2
+      );
+      return remoteColRev !== localColRev;
+    });
+
+    if (staleCollections.length === 0) {
+      currentSyncMeta = remoteSync;
+      writeCachedDiaryCollections([], remoteSync).catch(() => {});
+      return { ...cachedAppData, _fromCacheUnchanged: true };
+    }
+
+    const staleSnaps = await Promise.all(
+      staleCollections.map((col) => getDocsFromServer(collection(db, col)))
+    );
+
+    const mergedRaw = {};
+    for (const col of ALL_DATA_COLLECTIONS) {
+      mergedRaw[col] = { ...localCache.collections[col].docs };
+    }
+
+    const cacheEntriesToUpdate = [];
+    staleCollections.forEach((col, idx) => {
+      const nextColDocs = {};
+      for (const docSnap of staleSnaps[idx].docs) {
+        nextColDocs[docSnap.id] = docSnap.data();
+      }
+      mergedRaw[col] = nextColDocs;
+      cacheEntriesToUpdate.push({
+        collectionName: col,
+        revision: Number(remoteSync.collections?.[col]) || Number(remoteSync.version) || 1,
+        docs: nextColDocs
+      });
+    });
+
+    currentSyncMeta = remoteSync;
+    writeCachedDiaryCollections(cacheEntriesToUpdate, remoteSync).catch(() => {});
+    return buildAppDataFromRawDocs(mergedRaw);
+  }
+
+  // Primera carga sin caché completo, actualización forzada o manifiesto remoto inexistente
+  const fetchFn = forceRefresh ? getDocsFromServer : getDocs;
+  const snaps = await Promise.all(ALL_DATA_COLLECTIONS.map((col) => fetchFn(collection(db, col))));
+
+  const rawByCol = {};
+  const fallbackRev = Number(remoteSync?.version) || Date.now();
+  const resolvedSyncMeta = remoteSync
+    ? {
+        version: Number(remoteSync.version) || fallbackRev,
+        collections: {
+          ...createInitialSyncMeta(fallbackRev).collections,
+          ...(remoteSync.collections || {})
+        },
+        updatedAt: remoteSync.updatedAt || new Date().toISOString()
+      }
+    : createInitialSyncMeta(fallbackRev);
+
+  const cacheEntries = [];
+  ALL_DATA_COLLECTIONS.forEach((col, idx) => {
+    const colDocs = {};
+    for (const docSnap of snaps[idx].docs) {
+      colDocs[docSnap.id] = docSnap.data();
+    }
+    rawByCol[col] = colDocs;
+    cacheEntries.push({
+      collectionName: col,
+      revision: Number(resolvedSyncMeta.collections?.[col]) || resolvedSyncMeta.version,
+      docs: colDocs
+    });
+  });
+
+  currentSyncMeta = resolvedSyncMeta;
+  pendingMediaDirty = false;
+  writeCachedDiaryCollections(cacheEntries, resolvedSyncMeta).catch(() => {});
+
+  if (!remoteManifest.exists && !remoteManifest.networkError) {
+    setDoc(SYNC_META_REF, resolvedSyncMeta).catch(() => {});
+  }
+
+  return buildAppDataFromRawDocs(rawByCol);
+}
+
+/**
+ * Guarda cambios de forma diferencial y serializada:
+ * - Solo normaliza y compara las colecciones indicadas en `changedKeys` (o todas si no se indica).
+ * - Agrupa nuevas imágenes inline y borrado de media huérfana en los mismos lotes paralelos.
+ * - Actualiza `appMeta/diarySync` e IndexedDB únicamente con las colecciones que cambiaron.
+ */
+export function saveData(payload, { changedKeys = null } = {}) {
+  return enqueueWrite(async () => {
+    const prevSnapshot = lastSyncedSnapshot || (await fetchExistingSnapshotFromFirestore());
+    if (!lastSyncedRawDocs) {
+      await fetchExistingSnapshotFromFirestore();
+    }
+
+    let targetCollections;
+    if (Array.isArray(changedKeys) && changedKeys.length > 0) {
+      const resolved = changedKeys
+        .map((k) => PAYLOAD_KEY_TO_COLLECTION[k])
+        .filter(Boolean);
+      targetCollections =
+        resolved.length > 0 ? Array.from(new Set(resolved)) : [...ENTITY_COLLECTIONS];
+    } else {
+      targetCollections = [...ENTITY_COLLECTIONS];
+    }
+
+    const targetSet = new Set(targetCollections);
+    const desiredByCollection = {};
+    const deferredMediaOps = new Map();
+
+    if (targetSet.has(COLLECTIONS.occurrenceCategories)) {
+      const cleanCategories = normalizeCategories(payload.categories);
+      desiredByCollection[COLLECTIONS.occurrenceCategories] = new Map(
+        cleanCategories.map((cat, index) => [
+          String(cat.id),
+          stripUndefinedDeep({ id: String(cat.id), order: index, name: cat.name, color: cat.color })
+        ])
+      );
+    }
+
+    if (targetSet.has(COLLECTIONS.goalCategories)) {
+      const cleanGoalCategories = normalizeGoalCategories(payload.goalCategories);
+      desiredByCollection[COLLECTIONS.goalCategories] = new Map(
+        cleanGoalCategories.map((cat, index) => [
+          String(cat.id),
+          stripUndefinedDeep({ id: String(cat.id), order: index, name: cat.name, color: cat.color })
+        ])
+      );
+    }
+
+    if (targetSet.has(COLLECTIONS.ratings)) {
+      const cleanRatings = [...(payload.ratings || [])]
+        .map((r) => ({ date: String(r.date), happiness: Number(r.happiness) }))
+        .sort((a, b) => compareYearMonth(a.date, b.date));
+      desiredByCollection[COLLECTIONS.ratings] = new Map(
+        cleanRatings.map((r) => [String(r.date), stripUndefinedDeep(r)])
+      );
+    }
+
+    if (targetSet.has(COLLECTIONS.occurrences)) {
+      const { occurrences: cleanOccurrences } = normalizeOccurrences(payload.occurrences || []);
+      const dehydratedOccurrences = await Promise.all(
+        cleanOccurrences.map(async (occ) => {
+          const nextImages = await Promise.all(
+            (occ.images || []).map(async (img, idx) => {
+              const refUrl = await ensureMediaRef(img.url, 'occurrence', deferredMediaOps);
+              return {
+                id: img.id || `img-${idx}`,
+                url: refUrl,
+                caption: img.caption || ''
+              };
+            })
+          );
+          return stripUndefinedDeep({
+            ...occ,
+            images: nextImages
+          });
+        })
+      );
+      desiredByCollection[COLLECTIONS.occurrences] = new Map(
+        dehydratedOccurrences.map((occ) => [String(occ.id), occ])
+      );
+    }
+
+    if (targetSet.has(COLLECTIONS.goals)) {
+      const cleanGoals = normalizeGoals(payload.goals || []);
+      desiredByCollection[COLLECTIONS.goals] = new Map(
+        cleanGoals.map((g) => [String(g.id), stripUndefinedDeep(g)])
+      );
+    }
+
+    if (targetSet.has(COLLECTIONS.characters)) {
+      const cleanCharacters = normalizeCharacters(payload.characters || []);
+      const dehydratedCharacters = await Promise.all(
+        cleanCharacters.map(async (ch, index) => {
+          const imgRef = await ensureMediaRef(ch.image, 'photo', deferredMediaOps);
+          const hasLogo = ch.sourceType === 'image' && Boolean(ch.sourceLogo);
+          const logoRef = hasLogo
+            ? await ensureMediaRef(ch.sourceLogo, 'logo', deferredMediaOps)
+            : '';
+          return stripUndefinedDeep({
+            ...ch,
+            rank: index + 1,
+            image: imgRef,
+            sourceType: hasLogo && logoRef ? 'image' : 'text',
+            sourceLogo: hasLogo ? logoRef : ''
+          });
+        })
+      );
+      desiredByCollection[COLLECTIONS.characters] = new Map(
+        dehydratedCharacters.map((ch) => [String(ch.id), ch])
+      );
+    }
+
+    if (targetSet.has(COLLECTIONS.characterFranchises)) {
+      const cleanFranchises = normalizeFranchiseLogos(payload.franchiseLogos, [], false);
+      const dehydratedFranchises = await Promise.all(
+        cleanFranchises.map(async (logo, index) => {
+          const refUrl = await ensureMediaRef(logo.url, 'logo', deferredMediaOps);
+          return stripUndefinedDeep({
+            id: String(logo.id),
+            order: index,
+            name: logo.name || 'Sin nombre',
+            url: refUrl
+          });
+        })
+      );
+      desiredByCollection[COLLECTIONS.characterFranchises] = new Map(
+        dehydratedFranchises.map((logo) => [String(logo.id), logo])
+      );
+    }
+
+    if (targetSet.has(COLLECTIONS.schedules)) {
+      const cleanSchedules = normalizeSchedules(payload.schedules || []);
+      desiredByCollection[COLLECTIONS.schedules] = new Map(
+        cleanSchedules.map((sch, index) => [
+          String(sch.id),
+          stripUndefinedDeep({ ...sch, order: index })
+        ])
+      );
+    }
+
+    if (targetSet.has(COLLECTIONS.agendaEvents)) {
+      const cleanAgendaEvents = normalizeAgendaEvents(payload.agendaEvents || []);
+      desiredByCollection[COLLECTIONS.agendaEvents] = new Map(
+        cleanAgendaEvents.map((ev) => [String(ev.id), stripUndefinedDeep(ev)])
+      );
+    }
+
+    const operations = [];
+    const modifiedCollections = new Set();
+
+    for (const [mediaId, mediaDoc] of deferredMediaOps.entries()) {
+      operations.push({
+        type: 'set',
+        collectionName: COLLECTIONS.media,
+        docId: mediaId,
+        data: mediaDoc
+      });
+      modifiedCollections.add(COLLECTIONS.media);
+    }
+
+    for (const colName of targetCollections) {
+      const prevMap = prevSnapshot[colName] || new Map();
+      const desiredMap = desiredByCollection[colName] || new Map();
+      let colChanged = false;
+
+      for (const [docId, docData] of desiredMap.entries()) {
+        const serialized = JSON.stringify(docData);
+        if (prevMap.get(docId) !== serialized) {
+          operations.push({ type: 'set', collectionName: colName, docId, data: docData });
+          colChanged = true;
+        }
+      }
+
+      for (const prevDocId of prevMap.keys()) {
+        if (!desiredMap.has(prevDocId)) {
+          operations.push({ type: 'delete', collectionName: colName, docId: prevDocId });
+          colChanged = true;
+        }
+      }
+
+      if (colChanged) {
+        modifiedCollections.add(colName);
+      }
+    }
+
+    // Limpiar media huérfana solo cuando se modificó o guardó alguna colección que referencia imágenes
+    const touchesMediaBearing = targetCollections.some((c) => MEDIA_BEARING_COLLECTIONS.has(c));
+    const deletedMediaIds = [];
+    if (touchesMediaBearing && knownMediaIds.size > 0) {
+      const referencedMediaIds = new Set();
+      for (const mCol of MEDIA_BEARING_COLLECTIONS) {
+        const docMap = targetSet.has(mCol)
+          ? desiredByCollection[mCol]
+          : lastSyncedRawDocs?.[mCol];
+        collectMediaIdsFromRawCollectionDocs(mCol, docMap, referencedMediaIds);
+      }
+
+      for (const mediaId of Array.from(knownMediaIds)) {
+        if (!referencedMediaIds.has(mediaId)) {
+          operations.push({ type: 'delete', collectionName: COLLECTIONS.media, docId: mediaId });
+          deletedMediaIds.push(mediaId);
+          modifiedCollections.add(COLLECTIONS.media);
+        }
+      }
+    }
+
+    if (operations.length === 0 && !pendingMediaDirty) {
+      return { ok: true, noop: true, savedAt: new Date().toISOString() };
+    }
+
+    if (operations.length > 0) {
+      await commitBatchOperations(operations);
+    }
+
+    // Actualizar snapshots en memoria solo después de confirmar el commit en Firestore
+    for (const colName of targetCollections) {
+      if (!modifiedCollections.has(colName)) continue;
+      const desiredMap = desiredByCollection[colName] || new Map();
+      const nextColSnap = new Map();
+      const nextColRaw = new Map();
+      for (const [docId, docData] of desiredMap.entries()) {
+        nextColSnap.set(docId, JSON.stringify(docData));
+        nextColRaw.set(docId, docData);
+      }
+      prevSnapshot[colName] = nextColSnap;
+      lastSyncedRawDocs[colName] = nextColRaw;
+    }
+
+    for (const [mediaId, mediaDoc] of deferredMediaOps.entries()) {
+      lastSyncedRawDocs[COLLECTIONS.media].set(mediaId, mediaDoc);
+    }
+
+    for (const mediaId of deletedMediaIds) {
       const refKey = `${MEDIA_REF_PREFIX}${mediaId}`;
       const oldDataUrl = mediaRefToDataUrl.get(refKey);
       mediaRefToDataUrl.delete(refKey);
@@ -757,15 +1124,46 @@ export async function saveData(payload) {
         dataUrlToMediaRef.delete(oldDataUrl);
       }
       knownMediaIds.delete(mediaId);
+      lastSyncedRawDocs[COLLECTIONS.media].delete(mediaId);
     }
-  }
 
-  if (operations.length > 0) {
-    await commitBatchOperations(operations);
-  }
+    if (pendingMediaDirty) {
+      modifiedCollections.add(COLLECTIONS.media);
+      pendingMediaDirty = false;
+    }
 
-  lastSyncedSnapshot = nextSnapshot;
-  return { ok: true, savedAt: new Date().toISOString() };
+    lastSyncedSnapshot = prevSnapshot;
+
+    const prevVersion = Number(currentSyncMeta?.version) || 0;
+    const nextRev = Math.max(prevVersion + 1, Date.now());
+    const baseCols =
+      currentSyncMeta?.collections || createInitialSyncMeta(prevVersion || nextRev).collections;
+    const nextColsMeta = { ...baseCols };
+    const cacheEntriesToUpdate = [];
+
+    for (const colName of modifiedCollections) {
+      nextColsMeta[colName] = nextRev;
+      cacheEntriesToUpdate.push({
+        collectionName: colName,
+        revision: nextRev,
+        docs: mapToPlainDocsRecord(lastSyncedRawDocs[colName])
+      });
+    }
+
+    const nextSyncMeta = {
+      version: nextRev,
+      collections: nextColsMeta,
+      updatedAt: new Date().toISOString()
+    };
+    currentSyncMeta = nextSyncMeta;
+
+    await Promise.all([
+      setDoc(SYNC_META_REF, nextSyncMeta).catch(() => {}),
+      writeCachedDiaryCollections(cacheEntriesToUpdate, nextSyncMeta)
+    ]);
+
+    return { ok: true, savedAt: nextSyncMeta.updatedAt };
+  });
 }
 
 /** Comprime un archivo a WebP con el algoritmo unificado y lo guarda en Firestore `media`. */

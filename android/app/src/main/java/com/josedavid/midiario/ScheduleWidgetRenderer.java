@@ -71,7 +71,7 @@ public final class ScheduleWidgetRenderer {
 
         float w = bmpW;
         float h = bmpH;
-        float cornerR = 10f * pxPerDp;
+        float cornerR = 22f * pxPerDp;
 
         // Marco exterior redondeado de tarjeta
         RectF cardRect = new RectF(0.75f * pxPerDp, 0.75f * pxPerDp, w - 0.75f * pxPerDp, h - 0.75f * pxPerDp);
@@ -101,9 +101,9 @@ public final class ScheduleWidgetRenderer {
         linePaint.setStrokeWidth(Math.max(1f, 1f * pxPerDp));
         canvas.drawLine(0f, headerH, w, headerH, linePaint);
 
-        // Espacio reservado a la derecha para el botón nativo "Cambiar" (18dp alto)
-        float rightReserved = 62f * pxPerDp;
-        float leftPad = 10f * pxPerDp;
+        // Espacio reservado a la derecha para el botón nativo "Cambiar" (18dp alto, 14dp margen)
+        float rightReserved = 70f * pxPerDp;
+        float leftPad = 16f * pxPerDp;
 
         TextPaint titlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         titlePaint.setColor(0xFF222222);

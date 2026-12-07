@@ -38,11 +38,57 @@ export function compareSemver(a, b) {
   return 0;
 }
 
+const ANDROID_RELEASE_CACHE_KEY = 'mi_diario_android_release_cache_v1';
+const ANDROID_RELEASE_TTL_MS = 6 * 60 * 60 * 1000;
+let memoryReleaseCache = null;
+
+function readCachedAndroidReleaseMeta() {
+  const now = Date.now();
+  if (memoryReleaseCache && now - memoryReleaseCache.savedAt < ANDROID_RELEASE_TTL_MS) {
+    return memoryReleaseCache.data;
+  }
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(ANDROID_RELEASE_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (
+      parsed &&
+      parsed.data &&
+      Number.isFinite(Number(parsed.savedAt)) &&
+      now - Number(parsed.savedAt) < ANDROID_RELEASE_TTL_MS
+    ) {
+      memoryReleaseCache = parsed;
+      return parsed.data;
+    }
+  } catch {
+    // Ignorar errores de acceso a localStorage
+  }
+  return null;
+}
+
+function writeCachedAndroidReleaseMeta(data) {
+  const entry = { data, savedAt: Date.now() };
+  memoryReleaseCache = entry;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(ANDROID_RELEASE_CACHE_KEY, JSON.stringify(entry));
+    }
+  } catch {
+    // Ignorar si no hay espacio o localStorage está restringido
+  }
+}
+
 /**
  * Obtiene los metadatos de la última versión disponible del APK Android
- * desde Firestore (`appMeta/android`), con respaldo opcional local `/downloads/android-release.json`.
+ * con caché de 6 horas para evitar lecturas repetidas en Firestore (`appMeta/android`).
  */
-export async function fetchAndroidReleaseMeta() {
+export async function fetchAndroidReleaseMeta({ force = false } = {}) {
+  if (!force) {
+    const cached = readCachedAndroidReleaseMeta();
+    if (cached) return cached;
+  }
+
   const base = {
     version: APP_VERSION,
     apkUrl: DEFAULT_ANDROID_APK_URL,
@@ -65,6 +111,7 @@ export async function fetchAndroidReleaseMeta() {
         source: 'firestore'
       };
       if (data.apkUrl) {
+        writeCachedAndroidReleaseMeta(resolved);
         return resolved;
       }
     }
@@ -95,6 +142,7 @@ export async function fetchAndroidReleaseMeta() {
     // Ignorar si no existe el manifiesto local
   }
 
+  writeCachedAndroidReleaseMeta(resolved);
   return resolved;
 }
 
@@ -124,11 +172,13 @@ export async function saveAndroidReleaseMeta({ version, apkUrl, releaseNotes = '
     { merge: true }
   );
 
-  return {
+  const saved = {
     version: cleanVersion,
     apkUrl: cleanUrl,
     releaseNotes: cleanNotes,
     updatedAt,
     source: 'firestore'
   };
+  writeCachedAndroidReleaseMeta(saved);
+  return saved;
 }

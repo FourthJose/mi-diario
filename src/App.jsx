@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import Header from './components/Header';
 import StatsBar from './components/StatsBar';
@@ -60,6 +60,10 @@ export default function App() {
   const [accountModalOpen, setAccountModalOpen] = useState(false);
 
   const [data, setData] = useState(EMPTY_DATA);
+  const dataRef = useRef(EMPTY_DATA);
+  const confirmedDataRef = useRef(EMPTY_DATA);
+  const saveSeqRef = useRef(0);
+  const pendingSavesRef = useRef(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [activeTab, setActiveTab] = useState('grafica');
@@ -133,22 +137,47 @@ export default function App() {
     }
   }, [authState.status, authState.profile, loading, data.schedules, agendaWeekStart]);
 
+  const canEditDiary = Boolean(
+    authState.status === 'ready' &&
+      (authState.profile?.role === 'owner' || authState.profile?.canEditDiary === true)
+  );
+  const canEditDiaryRef = useRef(canEditDiary);
+  canEditDiaryRef.current = canEditDiary;
+
   const fetchInitialData = useCallback(async () => {
-    setLoading(true);
     setLoadError('');
+    let hydratedFromCache = false;
+    setLoading(true);
     try {
-      const loaded = await loadData();
-      const { _autoDeactivatedFutureOccurrences, ...cleanPayload } = loaded;
-      setData(cleanPayload);
-      if (_autoDeactivatedFutureOccurrences) {
-        try {
-          await saveData(cleanPayload);
-        } catch {
-          // Ignorar si no se pudo persistir silenciosamente
+      const loaded = await loadData({
+        onCacheHit: (cached) => {
+          hydratedFromCache = true;
+          const { _autoDeactivatedFutureOccurrences: _cachedAuto, ...cleanCached } = cached;
+          dataRef.current = cleanCached;
+          confirmedDataRef.current = cleanCached;
+          setData(cleanCached);
+          setLoading(false);
         }
+      });
+      const {
+        _autoDeactivatedFutureOccurrences,
+        _fromCacheUnchanged,
+        ...cleanPayload
+      } = loaded;
+
+      if (!_fromCacheUnchanged || !hydratedFromCache) {
+        dataRef.current = cleanPayload;
+        confirmedDataRef.current = cleanPayload;
+        setData(cleanPayload);
+      }
+
+      if (_autoDeactivatedFutureOccurrences && canEditDiaryRef.current) {
+        saveData(cleanPayload, { changedKeys: ['occurrences'] }).catch(() => {});
       }
     } catch (err) {
-      setLoadError(err.message || 'No se pudieron cargar los datos de felicidad.');
+      if (!hydratedFromCache) {
+        setLoadError(err.message || 'No se pudieron cargar los datos de felicidad.');
+      }
     } finally {
       setLoading(false);
     }
@@ -156,7 +185,9 @@ export default function App() {
 
   const refreshAuthSession = useCallback(async (firebaseUser) => {
     if (!firebaseUser) {
-      resetStorageCache();
+      resetStorageCache({ clearPersistent: true });
+      dataRef.current = EMPTY_DATA;
+      confirmedDataRef.current = EMPTY_DATA;
       setData(EMPTY_DATA);
       setEditMode(false);
       setAccountModalOpen(false);
@@ -212,11 +243,6 @@ export default function App() {
     }
   }, [authState.status, authState.profile?.uid, fetchInitialData]);
 
-  const canEditDiary = Boolean(
-    authState.status === 'ready' &&
-      (authState.profile?.role === 'owner' || authState.profile?.canEditDiary === true)
-  );
-
   useEffect(() => {
     if (!canEditDiary && editMode) {
       setEditMode(false);
@@ -254,7 +280,9 @@ export default function App() {
     setDetailDate(null);
     setSelectedCharacterId(null);
     setSelectedGoalId(null);
-    resetStorageCache();
+    resetStorageCache({ clearPersistent: true });
+    dataRef.current = EMPTY_DATA;
+    confirmedDataRef.current = EMPTY_DATA;
     setData(EMPTY_DATA);
     await logoutCurrentDevice(uid);
   };
@@ -313,22 +341,46 @@ export default function App() {
     if (!canEditDiary) {
       throw new Error('No tienes permisos para editar el diario.');
     }
+    const prevBase = dataRef.current;
+    const changedKeys = Object.keys(nextData);
     const payload = {
-      categories: nextData.categories ?? data.categories,
-      goalCategories: nextData.goalCategories ?? data.goalCategories,
-      ratings: nextData.ratings ?? data.ratings,
-      occurrences: nextData.occurrences ?? data.occurrences,
-      goals: nextData.goals ?? data.goals,
-      characters: nextData.characters ?? data.characters,
-      franchiseLogos: nextData.franchiseLogos ?? data.franchiseLogos,
-      schedules: nextData.schedules ?? data.schedules,
-      agendaEvents: nextData.agendaEvents ?? data.agendaEvents
+      categories: nextData.categories ?? prevBase.categories,
+      goalCategories: nextData.goalCategories ?? prevBase.goalCategories,
+      ratings: nextData.ratings ?? prevBase.ratings,
+      occurrences: nextData.occurrences ?? prevBase.occurrences,
+      goals: nextData.goals ?? prevBase.goals,
+      characters: nextData.characters ?? prevBase.characters,
+      franchiseLogos: nextData.franchiseLogos ?? prevBase.franchiseLogos,
+      schedules: nextData.schedules ?? prevBase.schedules,
+      agendaEvents: nextData.agendaEvents ?? prevBase.agendaEvents
     };
-    await saveData(payload);
+
+    const seq = ++saveSeqRef.current;
+    pendingSavesRef.current += 1;
+
+    // Actualización optimista inmediata para cero latencia percibida
+    dataRef.current = payload;
     setData(payload);
     if (successMsg) {
       showToast(successMsg, 'success');
     }
+
+    saveData(payload, { changedKeys })
+      .then(() => {
+        pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
+        confirmedDataRef.current = payload;
+      })
+      .catch((err) => {
+        pendingSavesRef.current = Math.max(0, pendingSavesRef.current - 1);
+        if (seq === saveSeqRef.current || pendingSavesRef.current === 0) {
+          dataRef.current = confirmedDataRef.current;
+          setData(confirmedDataRef.current);
+          showToast(
+            err?.message || 'No se pudieron guardar los cambios en la nube.',
+            'error'
+          );
+        }
+      });
   };
 
   const handleSaveOccurrence = async ({ occurrence, ratingUpdate }) => {
@@ -337,8 +389,9 @@ export default function App() {
       ? data.occurrences.map((occ) => (occ.id === occurrence.id ? occurrence : occ))
       : [...data.occurrences, occurrence];
 
-    let nextRatings = [...data.ratings];
+    let nextRatings = null;
     if (ratingUpdate) {
+      nextRatings = [...data.ratings];
       const norm = normalizeYearMonth(ratingUpdate.date);
       const idx = nextRatings.findIndex((r) => normalizeYearMonth(r.date) === norm);
       if (idx >= 0) {
@@ -351,11 +404,8 @@ export default function App() {
 
     await persistNextData(
       {
-        categories: data.categories,
-        ratings: nextRatings,
         occurrences: nextOccurrences,
-        characters: data.characters,
-        franchiseLogos: data.franchiseLogos
+        ...(nextRatings ? { ratings: nextRatings } : {})
       },
       exists ? 'Acontecimiento actualizado y guardado' : 'Acontecimiento creado y guardado'
     );
@@ -375,11 +425,7 @@ export default function App() {
 
     await persistNextData(
       {
-        categories: data.categories,
-        ratings: nextRatings,
-        occurrences: data.occurrences,
-        characters: data.characters,
-        franchiseLogos: data.franchiseLogos
+        ratings: nextRatings
       },
       'Rating de felicidad guardado'
     );
@@ -424,10 +470,7 @@ export default function App() {
     await persistNextData(
       {
         categories: cleanCategories,
-        ratings: data.ratings,
-        occurrences: nextOccurrences,
-        characters: data.characters,
-        franchiseLogos: data.franchiseLogos
+        occurrences: nextOccurrences
       },
       'Categorías actualizadas y guardadas'
     );
@@ -443,6 +486,7 @@ export default function App() {
       : [...data.characters, characterPayload];
 
     let nextLogos = [...data.franchiseLogos];
+    let logosChanged = false;
     if (characterPayload.sourceType === 'image' && characterPayload.sourceLogo) {
       const logoUrl = characterPayload.sourceLogo.trim();
       const logoName = (characterPayload.source || '').trim() || 'Sin nombre';
@@ -453,6 +497,7 @@ export default function App() {
           (!nextLogos[existingIdx].name || nextLogos[existingIdx].name === 'Sin nombre')
         ) {
           nextLogos[existingIdx] = { ...nextLogos[existingIdx], name: logoName };
+          logosChanged = true;
         }
       } else {
         nextLogos.push({
@@ -460,16 +505,14 @@ export default function App() {
           name: logoName,
           url: logoUrl
         });
+        logosChanged = true;
       }
     }
 
     await persistNextData(
       {
-        categories: data.categories,
-        ratings: data.ratings,
-        occurrences: data.occurrences,
         characters: nextCharacters,
-        franchiseLogos: nextLogos
+        ...(logosChanged ? { franchiseLogos: nextLogos } : {})
       },
       exists ? 'Personaje actualizado y guardado' : 'Personaje agregado y guardado'
     );
@@ -480,10 +523,6 @@ export default function App() {
     const nextLogos = data.franchiseLogos.filter((l) => l.id !== logoId);
     await persistNextData(
       {
-        categories: data.categories,
-        ratings: data.ratings,
-        occurrences: data.occurrences,
-        characters: data.characters,
         franchiseLogos: nextLogos
       },
       'Logo eliminado de guardados'
@@ -493,11 +532,7 @@ export default function App() {
   const handleReorderCharacters = async (nextCharacters) => {
     await persistNextData(
       {
-        categories: data.categories,
-        ratings: data.ratings,
-        occurrences: data.occurrences,
-        characters: nextCharacters,
-        franchiseLogos: data.franchiseLogos
+        characters: nextCharacters
       },
       'Orden de personajes guardado'
     );
@@ -610,19 +645,18 @@ export default function App() {
       if (confirmState.kind === 'occurrence') {
         const deletedId = confirmState.target.id;
         const nextOccurrences = data.occurrences.filter((occ) => occ.id !== deletedId);
-        const nextGoals = data.goals.map((g) =>
-          Array.isArray(g.occurrenceIds) && g.occurrenceIds.includes(deletedId)
-            ? { ...g, occurrenceIds: g.occurrenceIds.filter((id) => id !== deletedId) }
-            : g
-        );
+        let goalsChanged = false;
+        const nextGoals = data.goals.map((g) => {
+          if (Array.isArray(g.occurrenceIds) && g.occurrenceIds.includes(deletedId)) {
+            goalsChanged = true;
+            return { ...g, occurrenceIds: g.occurrenceIds.filter((id) => id !== deletedId) };
+          }
+          return g;
+        });
         await persistNextData(
           {
-            categories: data.categories,
-            ratings: data.ratings,
             occurrences: nextOccurrences,
-            goals: nextGoals,
-            characters: data.characters,
-            franchiseLogos: data.franchiseLogos
+            ...(goalsChanged ? { goals: nextGoals } : {})
           },
           'Acontecimiento eliminado'
         );
@@ -633,11 +667,7 @@ export default function App() {
         );
         await persistNextData(
           {
-            categories: data.categories,
-            ratings: nextRatings,
-            occurrences: data.occurrences,
-            characters: data.characters,
-            franchiseLogos: data.franchiseLogos
+            ratings: nextRatings
           },
           'Rating eliminado'
         );
@@ -647,11 +677,7 @@ export default function App() {
         );
         await persistNextData(
           {
-            categories: data.categories,
-            ratings: data.ratings,
-            occurrences: data.occurrences,
-            characters: nextCharacters,
-            franchiseLogos: data.franchiseLogos
+            characters: nextCharacters
           },
           'Personaje eliminado'
         );

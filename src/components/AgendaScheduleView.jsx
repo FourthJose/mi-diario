@@ -20,7 +20,8 @@ import {
   CalendarRange,
   Layers,
   GitBranch,
-  Check
+  Check,
+  GripVertical
 } from 'lucide-react';
 import { isLightColor } from '../utils/constants';
 import {
@@ -64,6 +65,7 @@ export default function AgendaScheduleView({
   onRenameVariant,
   onDeleteVariant,
   onSetDefaultVariant,
+  onReorderVariants,
   onAddBlock,
   onEditBlock,
   onViewBlockDetail,
@@ -167,6 +169,35 @@ export default function AgendaScheduleView({
   );
 
   const [selectedWeekNumber, setSelectedWeekNumber] = useState(defaultWeekNumber);
+  const [dragVariantId, setDragVariantId] = useState(null);
+  const [dragOverVariantId, setDragOverVariantId] = useState(null);
+  const [reorderingVariants, setReorderingVariants] = useState(false);
+
+  const moveVariantToIndex = async (fromIdx, toIdx) => {
+    if (!displayedSchedule || !hasScheduleVariants(displayedSchedule) || !onReorderVariants) {
+      return;
+    }
+    const list = displayedSchedule.variants;
+    if (
+      fromIdx < 0 ||
+      toIdx < 0 ||
+      fromIdx >= list.length ||
+      toIdx >= list.length ||
+      fromIdx === toIdx ||
+      reorderingVariants
+    ) {
+      return;
+    }
+    const next = [...list];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    setReorderingVariants(true);
+    try {
+      await onReorderVariants(displayedSchedule, next);
+    } finally {
+      setReorderingVariants(false);
+    }
+  };
 
   useEffect(() => {
     setSelectedWeekNumber(defaultWeekNumber);
@@ -304,6 +335,11 @@ export default function AgendaScheduleView({
       });
       if (!res?.exported) {
         onShowToast?.('Este horario no tiene días con bloques para exportar.', 'error');
+      } else if (res.savedLocation) {
+        onShowToast?.(
+          `Horario guardado en ${res.savedLocation} (${res.daysCount} día(s))`,
+          'success'
+        );
       } else {
         onShowToast?.(`Horario exportado (${res.daysCount} día(s))`, 'success');
       }
@@ -603,25 +639,60 @@ export default function AgendaScheduleView({
                       <span className="text-[11px] font-bold text-[#667788] mr-1">
                         Variantes ({displayedSchedule.variants.length}/{MAX_SCHEDULE_VARIANTS}):
                       </span>
-                      {displayedSchedule.variants.map((v) => {
+                      {displayedSchedule.variants.map((v, vIdx) => {
                         const isSel = v.id === variantInfo.variantId;
                         const isDefault = v.id === displayedSchedule.activeVariantId;
+                        const isDropTarget =
+                          dragVariantId &&
+                          dragOverVariantId === v.id &&
+                          dragVariantId !== v.id;
                         return (
                           <button
                             key={v.id}
                             type="button"
+                            draggable={!reorderingVariants}
+                            onDragStart={(e) => {
+                              setDragVariantId(v.id);
+                              setDragOverVariantId(null);
+                              if (e.dataTransfer) {
+                                e.dataTransfer.effectAllowed = 'move';
+                                e.dataTransfer.setData('text/plain', v.id);
+                              }
+                            }}
+                            onDragOver={(e) => {
+                              if (!dragVariantId || dragVariantId === v.id) return;
+                              e.preventDefault();
+                              if (dragOverVariantId !== v.id) {
+                                setDragOverVariantId(v.id);
+                              }
+                            }}
+                            onDrop={(e) => {
+                              e.preventDefault();
+                              if (!dragVariantId || dragVariantId === v.id) return;
+                              const fromIdx = displayedSchedule.variants.findIndex(
+                                (item) => item.id === dragVariantId
+                              );
+                              setDragVariantId(null);
+                              setDragOverVariantId(null);
+                              moveVariantToIndex(fromIdx, vIdx);
+                            }}
+                            onDragEnd={() => {
+                              setDragVariantId(null);
+                              setDragOverVariantId(null);
+                            }}
                             onClick={() => onSelectVariant?.(displayedSchedule.id, v.id)}
-                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-[3px] text-[11px] font-bold border cursor-pointer ${
+                            className={`inline-flex items-center gap-1 px-2 py-1 rounded-[3px] text-[11px] font-bold border cursor-pointer transition-all ${
                               isSel
                                 ? 'bg-[#0084B4] text-white border-[#0573B0]'
                                 : 'tw-btn-secondary'
+                            } ${dragVariantId === v.id ? 'opacity-60' : ''} ${
+                              isDropTarget ? 'ring-2 ring-[#4EB1E8]' : ''
                             }`}
                             title={
-                              isDefault
-                                ? `${v.name} (Predeterminada en modo vista)`
-                                : v.name
+                              `${v.name}${isDefault ? ' (Predeterminada en modo vista)' : ''} · Arrastra para reordenar`
                             }
                           >
+                            <GripVertical size={10} className="opacity-65 shrink-0" />
                             {isDefault && <Check size={10} />}
                             <span>{v.name}</span>
                           </button>
@@ -631,6 +702,40 @@ export default function AgendaScheduleView({
 
                     {variantInfo.variant && (
                       <div className="flex flex-wrap items-center gap-1.5">
+                        {(() => {
+                          const curIdx = displayedSchedule.variants.findIndex(
+                            (v) => v.id === variantInfo.variant.id
+                          );
+                          const canLeft = curIdx > 0 && !reorderingVariants;
+                          const canRight =
+                            curIdx >= 0 &&
+                            curIdx < displayedSchedule.variants.length - 1 &&
+                            !reorderingVariants;
+                          return (
+                            <div className="tw-segmented">
+                              <button
+                                type="button"
+                                disabled={!canLeft}
+                                onClick={() => moveVariantToIndex(curIdx, curIdx - 1)}
+                                className="tw-seg-btn px-1.5 py-0.5 disabled:opacity-35 cursor-pointer"
+                                title="Mover variante a la izquierda"
+                                aria-label="Mover variante a la izquierda"
+                              >
+                                <ChevronLeft size={11} />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!canRight}
+                                onClick={() => moveVariantToIndex(curIdx, curIdx + 1)}
+                                className="tw-seg-btn px-1.5 py-0.5 border-l border-[#B8C4CC] disabled:opacity-35 cursor-pointer"
+                                title="Mover variante a la derecha"
+                                aria-label="Mover variante a la derecha"
+                              >
+                                <ChevronRight size={11} />
+                              </button>
+                            </div>
+                          );
+                        })()}
                         <button
                           type="button"
                           onClick={() =>

@@ -371,6 +371,27 @@ export default function AgendaView({
     await onSaveSchedules(nextSchedules, `Variante predeterminada: ${chosen.name}`);
   };
 
+  const handleReorderVariants = async (targetSchedule, nextVariants) => {
+    if (
+      !targetSchedule ||
+      !hasScheduleVariants(targetSchedule) ||
+      !Array.isArray(nextVariants) ||
+      nextVariants.length !== targetSchedule.variants.length
+    ) {
+      return;
+    }
+    const nextSchedules = schedules.map((s) =>
+      s.id === targetSchedule.id
+        ? {
+            ...s,
+            variants: nextVariants,
+            updatedAt: new Date().toISOString()
+          }
+        : s
+    );
+    await onSaveSchedules(nextSchedules, 'Orden de variantes actualizado');
+  };
+
   const handleSaveEvent = async (eventPayload) => {
     const exists = agendaEvents.some((ev) => ev.id === eventPayload.id);
     const nextEvents = exists
@@ -444,6 +465,7 @@ export default function AgendaView({
           }
           onDeleteVariant={handleDeleteVariant}
           onSetDefaultVariant={handleSetDefaultVariant}
+          onReorderVariants={handleReorderVariants}
           onAddBlock={(sch, dayOfWeek, startMin, variantId = '') =>
             setBlockModal({
               open: true,

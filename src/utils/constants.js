@@ -57,12 +57,13 @@ function parseColorToRgb(color) {
 }
 
 /**
- * Classic YIQ perceived luminance detector to decide between dark or light text.
+ * Detector unificado de luminancia (mismo umbral > 0.68 que el widget nativo)
+ * para decidir fuente oscura o blanca sobre un color de fondo.
  */
 export function isLightColor(color) {
   const { r, g, b } = parseColorToRgb(color);
-  const yiq = (r * 299 + g * 587 + b * 114) / 1000;
-  return yiq >= 128;
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return lum > 0.68;
 }
 
 export function getCategoryBadgeStyle(color, { selected = false } = {}) {

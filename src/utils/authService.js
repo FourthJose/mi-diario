@@ -262,6 +262,40 @@ async function ensureOwnerProfile(firebaseUser, deviceId, deviceLabel) {
   const email = (firebaseUser.email || OWNER_EMAIL).trim().toLowerCase();
   const provider = getAuthProviderName(firebaseUser);
 
+  // Vía rápida sin transacción cuando la cuenta Owner ya está inicializada
+  const fastSnap = await getDoc(userRef);
+  if (fastSnap.exists()) {
+    const existingFast = fastSnap.data();
+    if (
+      existingFast &&
+      existingFast.role === 'owner' &&
+      existingFast.approved === true &&
+      existingFast.canEditDiary === true &&
+      existingFast.canGrantEditDiary === true &&
+      existingFast.hierarchy === 0 &&
+      existingFast.username
+    ) {
+      const merged = mergeSessionEntry(existingFast.activeSessions, deviceId, deviceLabel);
+      if (!merged.changed) {
+        return { status: 'ready', profile: existingFast, deviceId };
+      }
+      const nextFast = {
+        ...existingFast,
+        email,
+        provider,
+        activeSessions: merged.sessions,
+        updatedAt: new Date().toISOString()
+      };
+      await updateDoc(userRef, {
+        email,
+        provider,
+        activeSessions: merged.sessions,
+        updatedAt: nextFast.updatedAt
+      });
+      return { status: 'ready', profile: nextFast, deviceId };
+    }
+  }
+
   const profile = await runTransaction(db, async (tx) => {
     const userSnap = await tx.get(userRef);
     const existing = userSnap.exists() ? userSnap.data() : null;

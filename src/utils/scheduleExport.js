@@ -1,4 +1,8 @@
+import { registerPlugin } from '@capacitor/core';
+import { isNativeAndroidApp } from './androidApp';
 import { isLightColor } from './constants';
+
+const ScheduleExport = registerPlugin('ScheduleExport');
 import {
   computeAutoFitTimeRange,
   computeOverlapLayout,
@@ -627,6 +631,21 @@ export async function exportScheduleToPng(
   const fileName = variantInfo.hasVariants
     ? `horario-${slugifyFileName(schedule.name)}-${slugifyFileName(variantInfo.variantName)}.png`
     : `horario-${slugifyFileName(schedule.name)}.png`;
+
+  if (isNativeAndroidApp()) {
+    const dataUrl = canvas.toDataURL('image/png');
+    const saved = await ScheduleExport.savePng({
+      base64: dataUrl,
+      fileName
+    });
+    return {
+      exported: true,
+      fileName: saved?.fileName || fileName,
+      daysCount: activeDays.length,
+      savedLocation: saved?.location || 'Galería (Pictures/Mi Diario)'
+    };
+  }
+
   await new Promise((resolve) => {
     if (typeof canvas.toBlob === 'function') {
       canvas.toBlob((blob) => {
