@@ -1,7 +1,10 @@
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import {
   createUserWithEmailAndPassword,
   getRedirectResult,
+  GoogleAuthProvider,
   sendPasswordResetEmail,
+  signInWithCredential,
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
@@ -16,8 +19,11 @@ import {
   updateDoc,
   writeBatch
 } from 'firebase/firestore';
-import { auth, db, googleProvider, OWNER_EMAIL } from './firebase.js';
+import { isNativeAndroidApp } from './androidApp.js';
+import { auth, db, GOOGLE_WEB_CLIENT_ID, googleProvider, OWNER_EMAIL } from './firebase.js';
 import { compressImageBlob } from './imageCompression.js';
+
+const NativeGoogleAuth = registerPlugin('NativeGoogleAuth');
 
 export const USERNAME_COOLDOWN_DAYS = 15;
 export const USERNAME_COOLDOWN_MS = USERNAME_COOLDOWN_DAYS * 24 * 60 * 60 * 1000;
@@ -188,7 +194,12 @@ export function translateAuthError(err) {
     case 'auth/popup-closed-by-user':
       return 'Se cerró la ventana de inicio de sesión con Google.';
     case 'auth/cancelled-popup-request':
+    case 'AUTH_CANCELLED':
       return 'Se canceló la solicitud de inicio de sesión.';
+    case 'auth/native-google-not-configured':
+      return 'Falta configurar el ID de cliente web de Google (VITE_GOOGLE_WEB_CLIENT_ID) para Android.';
+    case 'auth/missing-id-token':
+      return 'Google no entregó un token válido para completar el acceso.';
     case 'auth/account-exists-with-different-credential':
       return 'Ya existe una cuenta con ese correo usando otro método de acceso.';
     default:
@@ -521,8 +532,29 @@ export async function registerWithEmail({ email, password, username }) {
   }
 }
 
-/** Inicia sesión con Google mediante popup (con respaldo a redirect si el navegador bloquea popups). */
+/** Inicia sesión con Google (nativo vía Credential Manager en Android o popup/redirect en web). */
 export async function loginWithGoogle() {
+  if (isNativeAndroidApp()) {
+    const webClientId = String(GOOGLE_WEB_CLIENT_ID || '').trim();
+    if (!webClientId) {
+      const configError = new Error(
+        'Falta configurar VITE_GOOGLE_WEB_CLIENT_ID para iniciar sesión con Google en Android.'
+      );
+      configError.code = 'auth/native-google-not-configured';
+      throw configError;
+    }
+
+    const nativeRes = await NativeGoogleAuth.signIn({ webClientId });
+    if (!nativeRes?.idToken) {
+      const tokenError = new Error('Google no entregó un token válido.');
+      tokenError.code = 'auth/missing-id-token';
+      throw tokenError;
+    }
+
+    const credential = GoogleAuthProvider.credential(nativeRes.idToken);
+    return await signInWithCredential(auth, credential);
+  }
+
   try {
     return await signInWithPopup(auth, googleProvider);
   } catch (err) {
@@ -534,8 +566,9 @@ export async function loginWithGoogle() {
   }
 }
 
-/** Completa un eventual inicio de sesión por redirección de Google. */
+/** Completa un eventual inicio de sesión por redirección de Google en web. */
 export async function completeGoogleRedirectIfAny() {
+  if (isNativeAndroidApp()) return null;
   try {
     return await getRedirectResult(auth);
   } catch {
@@ -571,6 +604,9 @@ export async function logoutCurrentDevice(uid) {
     }
   }
   await signOut(auth);
+  if (isNativeAndroidApp() && Capacitor.isPluginAvailable('NativeGoogleAuth')) {
+    await NativeGoogleAuth.signOut().catch(() => {});
+  }
 }
 
 /** Desconecta un dispositivo específico y opcionalmente registra el dispositivo actual. */

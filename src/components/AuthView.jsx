@@ -38,12 +38,13 @@ export default function AuthView() {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [username, setUsername] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState(null); // 'email' | 'google' | 'reset' | null
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const isBusy = busyAction !== null;
 
   const switchMode = (nextMode) => {
-    if (busy) return;
+    if (isBusy) return;
     setMode(nextMode);
     setError('');
     setNotice('');
@@ -51,7 +52,7 @@ export default function AuthView() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (busy) return;
+    if (isBusy) return;
     setError('');
     setNotice('');
 
@@ -62,7 +63,7 @@ export default function AuthView() {
     }
 
     if (mode === 'reset') {
-      setBusy(true);
+      setBusyAction('reset');
       try {
         await sendResetPassword(trimmedEmail);
         setNotice(
@@ -71,7 +72,7 @@ export default function AuthView() {
       } catch (err) {
         setError(translateAuthError(err));
       } finally {
-        setBusy(false);
+        setBusyAction(null);
       }
       return;
     }
@@ -99,7 +100,7 @@ export default function AuthView() {
       }
     }
 
-    setBusy(true);
+    setBusyAction('email');
     try {
       if (mode === 'login') {
         await loginWithEmail(trimmedEmail, password);
@@ -112,20 +113,22 @@ export default function AuthView() {
       }
     } catch (err) {
       setError(translateAuthError(err));
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
   const handleGoogleSignIn = async () => {
-    if (busy) return;
+    if (isBusy) return;
     setError('');
     setNotice('');
-    setBusy(true);
+    setBusyAction('google');
     try {
       await loginWithGoogle();
     } catch (err) {
-      setError(translateAuthError(err));
-      setBusy(false);
+      if (err?.code !== 'AUTH_CANCELLED') {
+        setError(translateAuthError(err));
+      }
+      setBusyAction(null);
     }
   };
 
@@ -188,7 +191,7 @@ export default function AuthView() {
                       <button
                         key={tab.id}
                         type="button"
-                        disabled={busy}
+                        disabled={isBusy}
                         onClick={() => switchMode(tab.id)}
                         className={`flex-1 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
                           idx > 0 ? 'border-l border-[#B8C4CC]' : ''
@@ -318,23 +321,23 @@ export default function AuthView() {
 
                 <button
                   type="submit"
-                  disabled={busy}
+                  disabled={isBusy}
                   className="tw-btn-primary w-full py-2 text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
                 >
                   {mode === 'login' ? (
                     <>
                       <LogIn size={14} />
-                      <span>{busy ? 'Entrando...' : 'Entrar al diario'}</span>
+                      <span>{busyAction === 'email' ? 'Entrando...' : 'Entrar al diario'}</span>
                     </>
                   ) : mode === 'register' ? (
                     <>
                       <UserPlus size={14} />
-                      <span>{busy ? 'Registrando...' : 'Crear cuenta'}</span>
+                      <span>{busyAction === 'email' ? 'Registrando...' : 'Crear cuenta'}</span>
                     </>
                   ) : (
                     <>
                       <KeyRound size={14} />
-                      <span>{busy ? 'Enviando...' : 'Enviar enlace de recuperación'}</span>
+                      <span>{busyAction === 'reset' ? 'Enviando...' : 'Enviar enlace de recuperación'}</span>
                     </>
                   )}
                 </button>
@@ -343,7 +346,7 @@ export default function AuthView() {
               {mode === 'reset' ? (
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={isBusy}
                   onClick={() => switchMode('login')}
                   className="tw-btn-secondary w-full py-1.5 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
@@ -362,12 +365,14 @@ export default function AuthView() {
 
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={isBusy}
                     onClick={handleGoogleSignIn}
                     className="tw-btn-secondary w-full py-2 text-xs font-bold inline-flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
                   >
                     <GoogleLogoIcon />
-                    <span>Continuar con Google</span>
+                    <span>
+                      {busyAction === 'google' ? 'Conectando con Google...' : 'Continuar con Google'}
+                    </span>
                   </button>
                 </>
               )}
