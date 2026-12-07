@@ -26,7 +26,8 @@ const BASE_DATE_FS = 11;
 const BASE_VIEW_FOOTER_H = BASE_FOOTER_PT + 1 + Math.ceil(BASE_DATE_FS * 1.25);
 const SCALABLE_VIEW_H =
   2 * BASE_LINE_HEIGHT + BASE_EXCERPT_MT + BASE_FOOTER_PT + BASE_DATE_FS * 1.25;
-const BASE_EDIT_FOOTER_SCALABLE_H = BASE_FOOTER_PT + 26;
+const BASE_EDIT_BTN_H = 26;
+const BASE_EDIT_FOOTER_SCALABLE_H = BASE_FOOTER_PT + BASE_EDIT_BTN_H;
 
 function CharacterCardRightColumn({
   ch,
@@ -123,7 +124,7 @@ function CharacterCardRightColumn({
             buttonsRef.current.offsetWidth / (layoutRef.current.scale || 1);
         }
         const projectedFullW = (fullButtonsBaseWidthRef.current || 166) * scale;
-        iconOnly = columnW > 0 && projectedFullW > columnW * 0.4;
+        iconOnly = columnW > 0 && projectedFullW > columnW * 0.525;
       }
 
       const prev = layoutRef.current;
@@ -151,6 +152,11 @@ function CharacterCardRightColumn({
     window.addEventListener('resize', measure);
     return () => window.removeEventListener('resize', measure);
   }, [editMode, isReordering]);
+
+  const iconBtnSize = Math.max(18, Math.round(BASE_EDIT_BTN_H * layout.scale));
+  const iconSize = layout.iconOnly
+    ? Math.max(11, Math.round(iconBtnSize * 0.54))
+    : Math.max(9, Math.round(12 * layout.scale));
 
   return (
     <div ref={columnRef} className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
@@ -293,17 +299,23 @@ function CharacterCardRightColumn({
                   onEditCharacter(ch);
                 }}
                 className="tw-btn-secondary inline-flex items-center justify-center font-bold cursor-pointer"
-                style={{
-                  padding: layout.iconOnly
-                    ? `${(4 * layout.scale).toFixed(1)}px ${(6 * layout.scale).toFixed(1)}px`
-                    : `${(4 * layout.scale).toFixed(1)}px ${(10 * layout.scale).toFixed(1)}px`,
-                  fontSize: `${(12 * layout.scale).toFixed(2)}px`,
-                  gap: `${(4 * layout.scale).toFixed(1)}px`
-                }}
+                style={
+                  layout.iconOnly
+                    ? {
+                        width: `${iconBtnSize}px`,
+                        height: `${iconBtnSize}px`,
+                        padding: 0
+                      }
+                    : {
+                        padding: `${(4 * layout.scale).toFixed(1)}px ${(10 * layout.scale).toFixed(1)}px`,
+                        fontSize: `${(12 * layout.scale).toFixed(2)}px`,
+                        gap: `${(4 * layout.scale).toFixed(1)}px`
+                      }
+                }
                 title="Editar"
                 aria-label="Editar"
               >
-                <Pencil size={Math.max(9, Math.round(12 * layout.scale))} />
+                <Pencil size={iconSize} />
                 {!layout.iconOnly && <span>Editar</span>}
               </button>
               <button
@@ -313,17 +325,23 @@ function CharacterCardRightColumn({
                   onDeleteCharacter(ch);
                 }}
                 className="tw-btn-danger inline-flex items-center justify-center font-bold cursor-pointer"
-                style={{
-                  padding: layout.iconOnly
-                    ? `${(4 * layout.scale).toFixed(1)}px ${(6 * layout.scale).toFixed(1)}px`
-                    : `${(4 * layout.scale).toFixed(1)}px ${(10 * layout.scale).toFixed(1)}px`,
-                  fontSize: `${(12 * layout.scale).toFixed(2)}px`,
-                  gap: `${(4 * layout.scale).toFixed(1)}px`
-                }}
+                style={
+                  layout.iconOnly
+                    ? {
+                        width: `${iconBtnSize}px`,
+                        height: `${iconBtnSize}px`,
+                        padding: 0
+                      }
+                    : {
+                        padding: `${(4 * layout.scale).toFixed(1)}px ${(10 * layout.scale).toFixed(1)}px`,
+                        fontSize: `${(12 * layout.scale).toFixed(2)}px`,
+                        gap: `${(4 * layout.scale).toFixed(1)}px`
+                      }
+                }
                 title="Eliminar"
                 aria-label="Eliminar"
               >
-                <Trash2 size={Math.max(9, Math.round(12 * layout.scale))} />
+                <Trash2 size={iconSize} />
                 {!layout.iconOnly && <span>Eliminar</span>}
               </button>
             </div>
