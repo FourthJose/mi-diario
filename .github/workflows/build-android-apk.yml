@@ -60,6 +60,23 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Verify required Firebase secrets
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_APP_ID: ${{ secrets.VITE_FIREBASE_APP_ID }}
+        run: |
+          MISSING=""
+          [ -z "$VITE_FIREBASE_API_KEY" ] && MISSING="$MISSING VITE_FIREBASE_API_KEY"
+          [ -z "$VITE_FIREBASE_AUTH_DOMAIN" ] && MISSING="$MISSING VITE_FIREBASE_AUTH_DOMAIN"
+          [ -z "$VITE_FIREBASE_PROJECT_ID" ] && MISSING="$MISSING VITE_FIREBASE_PROJECT_ID"
+          [ -z "$VITE_FIREBASE_APP_ID" ] && MISSING="$MISSING VITE_FIREBASE_APP_ID"
+          if [ -n "$MISSING" ]; then
+            echo "::error::Faltan GitHub Secrets obligatorios en Settings > Secrets and variables > Actions:$MISSING"
+            exit 1
+          fi
+
       - name: Build web assets
         env:
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
