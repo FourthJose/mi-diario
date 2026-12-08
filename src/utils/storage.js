@@ -16,6 +16,7 @@ import {
 } from './localCache.js';
 import { DEFAULT_OCCURRENCE_CATEGORIES, DEFAULT_GOAL_CATEGORIES } from './constants.js';
 import { compareYearMonth, getGoalStatus, hasCrossedMonthMidpoint } from './dates.js';
+import { stripHtmlToText } from './html.js';
 import { MEDIA_REF_PREFIX } from './imageCompressionConfig.js';
 import { compressImageBlob, fetchAndCompressImageUrl } from './imageCompression.js';
 
@@ -29,6 +30,7 @@ const COLLECTIONS = {
   characterFranchises: 'characterFranchises',
   schedules: 'schedules',
   agendaEvents: 'agendaEvents',
+  dailyThoughts: 'dailyThoughts',
   media: 'media'
 };
 
@@ -41,7 +43,8 @@ const ENTITY_COLLECTIONS = [
   COLLECTIONS.goalCategories,
   COLLECTIONS.characterFranchises,
   COLLECTIONS.schedules,
-  COLLECTIONS.agendaEvents
+  COLLECTIONS.agendaEvents,
+  COLLECTIONS.dailyThoughts
 ];
 
 const ALL_DATA_COLLECTIONS = [...ENTITY_COLLECTIONS, COLLECTIONS.media];
@@ -55,7 +58,8 @@ const PAYLOAD_KEY_TO_COLLECTION = {
   characters: COLLECTIONS.characters,
   franchiseLogos: COLLECTIONS.characterFranchises,
   schedules: COLLECTIONS.schedules,
-  agendaEvents: COLLECTIONS.agendaEvents
+  agendaEvents: COLLECTIONS.agendaEvents,
+  dailyThoughts: COLLECTIONS.dailyThoughts
 };
 
 const MEDIA_BEARING_COLLECTIONS = new Set([
@@ -365,6 +369,7 @@ function normalizeSubjectsList(rawSubjects, legacyBlocks) {
         group: typeof sub.group === 'string' ? sub.group.trim() : '',
         color: sub.color || '#0084B4',
         details: typeof sub.details === 'string' ? sub.details.trim() : '',
+        notifyEnabled: Boolean(sub.notifyEnabled),
         slots: (Array.isArray(sub.slots) ? sub.slots : []).map((slot, slotIdx) => {
           const startMin = Math.max(0, Math.min(1410, Number(slot?.startMin) || 480));
           const endMin = Math.max(
@@ -516,10 +521,39 @@ function normalizeAgendaEvents(rawEvents) {
       allDay: Boolean(ev.allDay),
       startMin: Number.isFinite(Number(ev.startMin)) ? Number(ev.startMin) : 540,
       endMin: Number.isFinite(Number(ev.endMin)) ? Number(ev.endMin) : 600,
+      notifyEnabled: Boolean(ev.notifyEnabled),
       recurrence: ev.recurrence || { mode: 'single', date: '' },
       createdAt: ev.createdAt || '',
       updatedAt: ev.updatedAt || ''
     }));
+}
+
+function isThoughtContentEmpty(html) {
+  const raw = String(html || '');
+  return stripHtmlToText(raw).trim().length === 0 && !/<hr\b/i.test(raw);
+}
+
+function normalizeDailyThoughts(rawThoughts) {
+  if (!Array.isArray(rawThoughts)) return [];
+  const byDate = new Map();
+  for (const item of rawThoughts) {
+    const date = typeof item?.date === 'string' ? item.date.trim() : '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const content = typeof item?.content === 'string' ? item.content : '';
+    if (isThoughtContentEmpty(content)) continue;
+
+    const normalized = {
+      date,
+      content,
+      createdAt: item?.createdAt || '',
+      updatedAt: item?.updatedAt || ''
+    };
+    const existing = byDate.get(date);
+    if (!existing || String(normalized.updatedAt) >= String(existing.updatedAt)) {
+      byDate.set(date, normalized);
+    }
+  }
+  return Array.from(byDate.values()).sort((a, b) => b.date.localeCompare(a.date));
 }
 
 function createEmptySnapshot(collections = ENTITY_COLLECTIONS) {
@@ -612,6 +646,7 @@ function buildAppDataFromRawDocs(rawDocsByCol) {
     (a, b) => (a.order ?? 0) - (b.order ?? 0)
   );
   const rawAgendaEvents = Array.from(rawStore[COLLECTIONS.agendaEvents].values());
+  const rawDailyThoughts = Array.from(rawStore[COLLECTIONS.dailyThoughts].values());
 
   lastSyncedSnapshot = snapshot;
   lastSyncedRawDocs = rawStore;
@@ -653,6 +688,7 @@ function buildAppDataFromRawDocs(rawDocsByCol) {
     franchiseLogos: normalizeFranchiseLogos(hydratedFranchises, characters, shouldBackfill),
     schedules: normalizeSchedules(rawSchedules),
     agendaEvents: normalizeAgendaEvents(rawAgendaEvents),
+    dailyThoughts: normalizeDailyThoughts(rawDailyThoughts),
     _autoDeactivatedFutureOccurrences: autoDeactivatedCount > 0
   };
 }
@@ -1028,6 +1064,13 @@ export function saveData(payload, { changedKeys = null } = {}) {
       const cleanAgendaEvents = normalizeAgendaEvents(payload.agendaEvents || []);
       desiredByCollection[COLLECTIONS.agendaEvents] = new Map(
         cleanAgendaEvents.map((ev) => [String(ev.id), stripUndefinedDeep(ev)])
+      );
+    }
+
+    if (targetSet.has(COLLECTIONS.dailyThoughts)) {
+      const cleanThoughts = normalizeDailyThoughts(payload.dailyThoughts || []);
+      desiredByCollection[COLLECTIONS.dailyThoughts] = new Map(
+        cleanThoughts.map((t) => [String(t.date), stripUndefinedDeep(t)])
       );
     }
 

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
+import { BarChart3, CalendarDays, Gauge, TrendingUp } from 'lucide-react';
 import Header from './components/Header';
 import StatsBar from './components/StatsBar';
 import HappinessChart from './components/HappinessChart';
@@ -16,6 +17,7 @@ import CharacterDetailModal from './components/CharacterDetailModal';
 import GoalEditorModal from './components/GoalEditorModal';
 import GoalDetailModal from './components/GoalDetailModal';
 import AgendaView from './components/AgendaView';
+import ThoughtsView from './components/ThoughtsView';
 import AccountSettingsModal from './components/AccountSettingsModal';
 import AuthView from './components/AuthView';
 import PendingApprovalView from './components/PendingApprovalView';
@@ -33,8 +35,45 @@ import {
 } from './utils/authService';
 import { loadData, resetStorageCache, saveData } from './utils/storage';
 import { clearScheduleWidget, syncScheduleWidget } from './utils/widgetBridge';
+import { clearAgendaNotifications, syncAgendaNotifications } from './utils/notificationBridge';
 import { DEFAULT_OCCURRENCE_CATEGORIES, DEFAULT_GOAL_CATEGORIES } from './utils/constants';
 import { compareYearMonth, formatMonthLong, getGoalStatus, normalizeYearMonth } from './utils/dates';
+import { formatFullDateSpanish, getTodayIso } from './utils/agenda';
+import { stripHtmlToText } from './utils/html';
+
+const ACTIVE_TAB_STORAGE_KEY = 'mi_diario_active_tab_v1';
+const TRAYECTORIA_SUBTAB_STORAGE_KEY = 'mi_diario_trayectoria_subtab_v1';
+const VALID_MAIN_TABS = new Set([
+  'pensamientos',
+  'objetivos',
+  'agenda',
+  'trayectoria',
+  'personajes'
+]);
+const VALID_TRAYECTORIA_SUBTABS = new Set(['grafica', 'acontecimientos', 'ratings']);
+
+function getInitialTabState() {
+  let tab = 'pensamientos';
+  let subTab = 'grafica';
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const savedSub = localStorage.getItem(TRAYECTORIA_SUBTAB_STORAGE_KEY);
+      if (VALID_TRAYECTORIA_SUBTABS.has(savedSub)) {
+        subTab = savedSub;
+      }
+      const savedTab = localStorage.getItem(ACTIVE_TAB_STORAGE_KEY);
+      if (VALID_MAIN_TABS.has(savedTab)) {
+        tab = savedTab;
+      } else if (VALID_TRAYECTORIA_SUBTABS.has(savedTab)) {
+        tab = 'trayectoria';
+        subTab = savedTab;
+      }
+    }
+  } catch {
+    // Ignorar si localStorage no está disponible
+  }
+  return { tab, subTab };
+}
 
 const EMPTY_DATA = {
   categories: DEFAULT_OCCURRENCE_CATEGORIES,
@@ -45,7 +84,8 @@ const EMPTY_DATA = {
   characters: [],
   franchiseLogos: [],
   schedules: [],
-  agendaEvents: []
+  agendaEvents: [],
+  dailyThoughts: []
 };
 
 export default function App() {
@@ -66,10 +106,12 @@ export default function App() {
   const pendingSavesRef = useRef(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [activeTab, setActiveTab] = useState('grafica');
+  const [activeTab, setActiveTab] = useState(() => getInitialTabState().tab);
+  const [trayectoriaSubTab, setTrayectoriaSubTab] = useState(() => getInitialTabState().subTab);
   const [editMode, setEditMode] = useState(false);
   const [chartRange, setChartRange] = useState({ type: 'all' });
   const [ratingsYearFilter, setRatingsYearFilter] = useState('all');
+  const [selectedThoughtDate, setSelectedThoughtDate] = useState(() => getTodayIso());
 
   const [detailDate, setDetailDate] = useState(null);
   const [selectedCharacterId, setSelectedCharacterId] = useState(null);
@@ -107,6 +149,17 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, activeTab);
+        localStorage.setItem(TRAYECTORIA_SUBTAB_STORAGE_KEY, trayectoriaSubTab);
+      }
+    } catch {
+      // Ignorar si localStorage no está disponible
+    }
+  }, [activeTab, trayectoriaSubTab]);
+
+  useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(null), 3500);
     return () => clearTimeout(timer);
@@ -124,6 +177,12 @@ export default function App() {
           schedules: data.schedules,
           weekStartDay: agendaWeekStart
         });
+        syncAgendaNotifications({
+          profile: authState.profile,
+          schedules: data.schedules,
+          agendaEvents: data.agendaEvents,
+          weekStartDay: agendaWeekStart
+        });
       }
       return;
     }
@@ -134,8 +193,16 @@ export default function App() {
       authState.status === 'device_limit'
     ) {
       clearScheduleWidget(authState.status);
+      clearAgendaNotifications();
     }
-  }, [authState.status, authState.profile, loading, data.schedules, agendaWeekStart]);
+  }, [
+    authState.status,
+    authState.profile,
+    loading,
+    data.schedules,
+    data.agendaEvents,
+    agendaWeekStart
+  ]);
 
   const canEditDiary = Boolean(
     authState.status === 'ready' &&
@@ -300,14 +367,14 @@ export default function App() {
   };
 
   const activeRangeForStats = useMemo(() => {
-    if (activeTab === 'grafica') return chartRange;
-    if (activeTab === 'ratings') {
+    if (activeTab === 'trayectoria' && trayectoriaSubTab === 'grafica') return chartRange;
+    if (activeTab === 'trayectoria' && trayectoriaSubTab === 'ratings') {
       return ratingsYearFilter === 'all'
         ? { type: 'all' }
         : { type: 'year', year: ratingsYearFilter };
     }
     return { type: 'all' };
-  }, [activeTab, chartRange, ratingsYearFilter]);
+  }, [activeTab, trayectoriaSubTab, chartRange, ratingsYearFilter]);
 
   const detailOccurrences = useMemo(() => {
     if (!detailDate) return [];
@@ -338,7 +405,7 @@ export default function App() {
   }, [data.goals, selectedGoalId]);
 
   const persistNextData = async (nextData, successMsg) => {
-    if (!canEditDiary) {
+    if (!canEditDiaryRef.current) {
       throw new Error('No tienes permisos para editar el diario.');
     }
     const prevBase = dataRef.current;
@@ -352,7 +419,8 @@ export default function App() {
       characters: nextData.characters ?? prevBase.characters,
       franchiseLogos: nextData.franchiseLogos ?? prevBase.franchiseLogos,
       schedules: nextData.schedules ?? prevBase.schedules,
-      agendaEvents: nextData.agendaEvents ?? prevBase.agendaEvents
+      agendaEvents: nextData.agendaEvents ?? prevBase.agendaEvents,
+      dailyThoughts: nextData.dailyThoughts ?? prevBase.dailyThoughts
     };
 
     const seq = ++saveSeqRef.current;
@@ -382,6 +450,8 @@ export default function App() {
         }
       });
   };
+  const persistNextDataRef = useRef(persistNextData);
+  persistNextDataRef.current = persistNextData;
 
   const handleSaveOccurrence = async ({ occurrence, ratingUpdate }) => {
     const exists = data.occurrences.some((occ) => occ.id === occurrence.id);
@@ -637,6 +707,51 @@ export default function App() {
     await persistNextData({ agendaEvents: nextAgendaEvents }, toastMsg);
   };
 
+  const handleSaveDailyThought = useCallback(
+    async (dateIso, htmlContent, { silent = false } = {}) => {
+      if (!dateIso || !canEditDiaryRef.current) return;
+      const currentThoughts = dataRef.current.dailyThoughts || [];
+      const existing = currentThoughts.find((t) => t.date === dateIso) || null;
+      const rawHtml = String(htmlContent || '');
+      const isEmpty = stripHtmlToText(rawHtml).trim().length === 0 && !/<hr\b/i.test(rawHtml);
+
+      if (isEmpty) {
+        if (!existing) return;
+        const nextThoughts = currentThoughts.filter((t) => t.date !== dateIso);
+        await persistNextDataRef.current(
+          { dailyThoughts: nextThoughts },
+          silent ? '' : 'Entrada eliminada'
+        );
+        return;
+      }
+
+      if (existing && existing.content === rawHtml) {
+        return;
+      }
+
+      const nowIso = new Date().toISOString();
+      const nextEntry = {
+        date: dateIso,
+        content: rawHtml,
+        createdAt: existing?.createdAt || nowIso,
+        updatedAt: nowIso
+      };
+      const nextThoughts = existing
+        ? currentThoughts.map((t) => (t.date === dateIso ? nextEntry : t))
+        : [nextEntry, ...currentThoughts].sort((a, b) => b.date.localeCompare(a.date));
+
+      await persistNextDataRef.current(
+        { dailyThoughts: nextThoughts },
+        silent ? '' : 'Entrada guardada'
+      );
+    },
+    []
+  );
+
+  const handleRequestDeleteDailyThought = (dateIso) => {
+    setConfirmState({ open: true, kind: 'thought', target: { date: dateIso }, busy: false });
+  };
+
   const handleConfirmDelete = async () => {
     if (!confirmState.target) return;
     setConfirmState((prev) => ({ ...prev, busy: true }));
@@ -693,6 +808,17 @@ export default function App() {
         if (selectedGoalId === deletedGoalId) {
           setSelectedGoalId(null);
         }
+      } else if (confirmState.kind === 'thought') {
+        const targetDate = confirmState.target.date;
+        const nextThoughts = (dataRef.current.dailyThoughts || []).filter(
+          (t) => t.date !== targetDate
+        );
+        await persistNextData(
+          {
+            dailyThoughts: nextThoughts
+          },
+          'Entrada eliminada'
+        );
       }
       setConfirmState({ open: false, kind: null, target: null, busy: false });
     } catch (err) {
@@ -770,11 +896,15 @@ export default function App() {
     <div className="tw-sky-bg min-h-screen text-[#333333] flex flex-col">
       <Header
         activeTab={activeTab}
-        onTabChange={setActiveTab}
-        occurrencesCount={data.occurrences.length}
-        ratingsCount={data.ratings.length}
+        onTabChange={(nextTab) => {
+          if (nextTab === 'pensamientos') {
+            setSelectedThoughtDate(getTodayIso());
+          }
+          setActiveTab(nextTab);
+        }}
         charactersCount={data.characters.length}
         goalsCount={data.goals.length}
+        thoughtsCount={data.dailyThoughts.length}
         editMode={editMode && canEditDiary}
         canEditDiary={canEditDiary}
         userProfile={authState.profile}
@@ -801,61 +931,126 @@ export default function App() {
             </div>
           ) : (
             <>
-              {activeTab !== 'personajes' && activeTab !== 'objetivos' && activeTab !== 'agenda' && (
-                <StatsBar ratings={data.ratings} activeRange={activeRangeForStats} />
-              )}
+              {activeTab === 'trayectoria' && (
+                <>
+                  <section className="tw-card overflow-hidden">
+                    <div className="tw-panel-header px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-[4px] bg-gradient-to-b from-[#EAF6FC] to-[#D1EAF7] border border-[#96CBE4] text-[#056DA1] flex items-center justify-center shadow-[inset_0_1px_0_#FFFFFF] shrink-0">
+                          <TrendingUp size={16} />
+                        </div>
+                        <div className="min-w-0">
+                          <h2 className="tw-emboss text-[16px] font-bold text-[#222222] leading-tight">
+                            Mi trayectoria
+                          </h2>
+                          <p className="text-[11px] text-[#667788] truncate">
+                            Gráfica de felicidad, acontecimientos y ratings
+                          </p>
+                        </div>
+                      </div>
 
-              {activeTab === 'grafica' && (
-                <HappinessChart
-                  ratings={data.ratings}
-                  occurrences={data.occurrences}
-                  categories={data.categories}
-                  editMode={editMode}
-                  rangeFilter={chartRange}
-                  onRangeChange={setChartRange}
-                  onManageCategories={() => setCategoryModalOpen(true)}
-                  onSelectDate={(date) => setDetailDate(normalizeYearMonth(date))}
-                />
-              )}
+                      <div className="tw-segmented">
+                        {[
+                          { id: 'grafica', label: 'Gráfica', icon: BarChart3 },
+                          {
+                            id: 'acontecimientos',
+                            label: 'Acontecimientos',
+                            icon: CalendarDays,
+                            count: data.occurrences.length
+                          },
+                          {
+                            id: 'ratings',
+                            label: 'Ratings',
+                            icon: Gauge,
+                            count: data.ratings.length
+                          }
+                        ].map((sub, idx) => {
+                          const SubIcon = sub.icon;
+                          const isSubActive = trayectoriaSubTab === sub.id;
+                          return (
+                            <button
+                              key={sub.id}
+                              type="button"
+                              onClick={() => setTrayectoriaSubTab(sub.id)}
+                              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 text-xs font-bold cursor-pointer ${
+                                idx > 0 ? 'border-l border-[#B8C4CC]' : ''
+                              } ${isSubActive ? 'tw-seg-btn-active' : 'tw-seg-btn'}`}
+                            >
+                              <SubIcon size={13} className="shrink-0" />
+                              <span>{sub.label}</span>
+                              {typeof sub.count === 'number' && (
+                                <span
+                                  className={`inline-flex items-center justify-center min-w-[18px] h-[15px] px-1.5 rounded-full text-[10px] leading-none font-bold tabular-nums ${
+                                    isSubActive
+                                      ? 'bg-black/25 text-white'
+                                      : 'bg-[#DCE7EE] text-[#445566]'
+                                  }`}
+                                >
+                                  {sub.count}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </section>
 
-              {activeTab === 'acontecimientos' && (
-                <OccurrencesView
-                  occurrences={data.occurrences}
-                  ratings={data.ratings}
-                  categories={data.categories}
-                  editMode={editMode}
-                  onManageCategories={() => setCategoryModalOpen(true)}
-                  onViewDate={(date) => setDetailDate(normalizeYearMonth(date))}
-                  onCreateOccurrence={() =>
-                    setOccurrenceEditor({ open: true, occurrence: null, defaultDate: null })
-                  }
-                  onEditOccurrence={(occ) =>
-                    setOccurrenceEditor({ open: true, occurrence: occ, defaultDate: null })
-                  }
-                  onDeleteOccurrence={(occ) =>
-                    setConfirmState({ open: true, kind: 'occurrence', target: occ, busy: false })
-                  }
-                />
-              )}
+                  <StatsBar ratings={data.ratings} activeRange={activeRangeForStats} />
 
-              {activeTab === 'ratings' && (
-                <RatingsView
-                  ratings={data.ratings}
-                  occurrences={data.occurrences}
-                  editMode={editMode}
-                  yearFilter={ratingsYearFilter}
-                  onYearFilterChange={setRatingsYearFilter}
-                  onViewDate={(date) => setDetailDate(normalizeYearMonth(date))}
-                  onCreateRating={() =>
-                    setRatingEditor({ open: true, rating: null, defaultDate: null })
-                  }
-                  onEditRating={(rating) =>
-                    setRatingEditor({ open: true, rating, defaultDate: null })
-                  }
-                  onDeleteRating={(rating) =>
-                    setConfirmState({ open: true, kind: 'rating', target: rating, busy: false })
-                  }
-                />
+                  {trayectoriaSubTab === 'grafica' && (
+                    <HappinessChart
+                      ratings={data.ratings}
+                      occurrences={data.occurrences}
+                      categories={data.categories}
+                      editMode={editMode}
+                      rangeFilter={chartRange}
+                      onRangeChange={setChartRange}
+                      onManageCategories={() => setCategoryModalOpen(true)}
+                      onSelectDate={(date) => setDetailDate(normalizeYearMonth(date))}
+                    />
+                  )}
+
+                  {trayectoriaSubTab === 'acontecimientos' && (
+                    <OccurrencesView
+                      occurrences={data.occurrences}
+                      ratings={data.ratings}
+                      categories={data.categories}
+                      editMode={editMode}
+                      onManageCategories={() => setCategoryModalOpen(true)}
+                      onViewDate={(date) => setDetailDate(normalizeYearMonth(date))}
+                      onCreateOccurrence={() =>
+                        setOccurrenceEditor({ open: true, occurrence: null, defaultDate: null })
+                      }
+                      onEditOccurrence={(occ) =>
+                        setOccurrenceEditor({ open: true, occurrence: occ, defaultDate: null })
+                      }
+                      onDeleteOccurrence={(occ) =>
+                        setConfirmState({ open: true, kind: 'occurrence', target: occ, busy: false })
+                      }
+                    />
+                  )}
+
+                  {trayectoriaSubTab === 'ratings' && (
+                    <RatingsView
+                      ratings={data.ratings}
+                      occurrences={data.occurrences}
+                      editMode={editMode}
+                      yearFilter={ratingsYearFilter}
+                      onYearFilterChange={setRatingsYearFilter}
+                      onViewDate={(date) => setDetailDate(normalizeYearMonth(date))}
+                      onCreateRating={() =>
+                        setRatingEditor({ open: true, rating: null, defaultDate: null })
+                      }
+                      onEditRating={(rating) =>
+                        setRatingEditor({ open: true, rating, defaultDate: null })
+                      }
+                      onDeleteRating={(rating) =>
+                        setConfirmState({ open: true, kind: 'rating', target: rating, busy: false })
+                      }
+                    />
+                  )}
+                </>
               )}
 
               {activeTab === 'personajes' && (
@@ -897,14 +1092,31 @@ export default function App() {
                 <AgendaView
                   schedules={data.schedules}
                   agendaEvents={data.agendaEvents}
+                  dailyThoughts={data.dailyThoughts}
                   editMode={editMode && canEditDiary}
+                  canEditDiary={canEditDiary}
                   defaultView={
                     authState.profile?.agendaDefaultView || getCachedAgendaDefaultView()
                   }
                   weekStartDay={agendaWeekStart}
                   onSaveSchedules={handleSaveSchedules}
                   onSaveAgendaEvents={handleSaveAgendaEvents}
+                  onOpenThoughtDate={(isoDate) => {
+                    setSelectedThoughtDate(isoDate);
+                    setActiveTab('pensamientos');
+                  }}
                   onShowToast={showToast}
+                />
+              )}
+
+              {activeTab === 'pensamientos' && (
+                <ThoughtsView
+                  dailyThoughts={data.dailyThoughts}
+                  selectedDate={selectedThoughtDate}
+                  onSelectDate={setSelectedThoughtDate}
+                  editMode={editMode && canEditDiary}
+                  onSaveThought={handleSaveDailyThought}
+                  onDeleteThought={handleRequestDeleteDailyThought}
                 />
               )}
             </>
@@ -1035,6 +1247,8 @@ export default function App() {
             ? '¿Eliminar este personaje?'
             : confirmState.kind === 'goal'
             ? '¿Eliminar este objetivo?'
+            : confirmState.kind === 'thought'
+            ? '¿Eliminar esta entrada de Mis pensamientos?'
             : '¿Eliminar este rating?'
         }
         message={
@@ -1044,6 +1258,10 @@ export default function App() {
             ? `Se eliminará "${confirmState.target?.name}" de tus personajes favoritos de forma inmediata.`
             : confirmState.kind === 'goal'
             ? `Se eliminará el objetivo "${confirmState.target?.title}" de forma inmediata y permanente.`
+            : confirmState.kind === 'thought'
+            ? `Se eliminará la entrada del ${formatFullDateSpanish(
+                confirmState.target?.date
+              )} de forma inmediata y permanente.`
             : `Se eliminará el rating de felicidad de ${formatMonthLong(
                 confirmState.target?.date
               )}.`

@@ -1,8 +1,6 @@
 import React from 'react';
 import {
-  BarChart3,
-  CalendarDays,
-  Gauge,
+  TrendingUp,
   Users,
   CheckSquare,
   Smile,
@@ -10,16 +8,16 @@ import {
   Eye,
   Crown,
   Shield,
-  CalendarClock
+  CalendarClock,
+  Star
 } from 'lucide-react';
 
 export default function Header({
   activeTab,
   onTabChange,
-  occurrencesCount,
-  ratingsCount,
   charactersCount,
   goalsCount,
+  thoughtsCount,
   editMode = false,
   canEditDiary = false,
   userProfile = null,
@@ -27,12 +25,11 @@ export default function Header({
   onToggleEditMode
 }) {
   const tabs = [
-    { id: 'grafica', label: 'Gráfica', icon: BarChart3 },
-    { id: 'acontecimientos', label: 'Acontecimientos', icon: CalendarDays, count: occurrencesCount },
-    { id: 'ratings', label: 'Ratings', icon: Gauge, count: ratingsCount },
-    { id: 'personajes', label: 'Mis personajes', icon: Users, count: charactersCount },
+    { id: 'pensamientos', label: 'Mis pensamientos', icon: Star, count: thoughtsCount },
     { id: 'objetivos', label: 'Objetivos', icon: CheckSquare, count: goalsCount },
-    { id: 'agenda', label: 'Agenda', icon: CalendarClock }
+    { id: 'agenda', label: 'Agenda', icon: CalendarClock },
+    { id: 'trayectoria', label: 'Mi trayectoria', icon: TrendingUp },
+    { id: 'personajes', label: 'Mis personajes', icon: Users, count: charactersCount }
   ];
 
   const renderTabs = () =>
@@ -44,7 +41,7 @@ export default function Header({
           key={tab.id}
           type="button"
           onClick={() => onTabChange(tab.id)}
-          className={`inline-flex items-center gap-1 xl:gap-1.5 px-2 xl:px-2.5 py-2 lg:py-3 text-[12px] font-bold whitespace-nowrap cursor-pointer focus:outline-none focus-visible:outline-none ${
+          className={`inline-flex items-center gap-1 xl:gap-1.5 px-2.5 xl:px-3 py-2 lg:py-3 text-[12px] font-bold whitespace-nowrap cursor-pointer focus:outline-none focus-visible:outline-none ${
             active ? 'tw-nav-tab-active' : 'tw-nav-tab'
           }`}
         >

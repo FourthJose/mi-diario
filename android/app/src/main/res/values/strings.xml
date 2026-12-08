@@ -5,4 +5,5 @@
     <string name="package_name">com.josedavid.midiario</string>
     <string name="custom_url_scheme">com.josedavid.midiario</string>
     <string name="widget_schedule_description">Muestra tu horario fijo de Mi diario en la pantalla de inicio</string>
+    <string name="widget_next_class_description">Muestra tu clase actual y la siguiente de tu horario en tiempo real</string>
 </resources>

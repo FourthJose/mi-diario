@@ -18,11 +18,15 @@ public class ScheduleWidgetPlugin extends Plugin {
 
         if (isAllowed) {
             ScheduleWidgetProvider.setWidgetEnabled(getContext(), true);
+            NextClassWidgetProvider.setWidgetEnabled(getContext(), true);
             ScheduleWidgetProvider.refreshAllWidgets(getContext());
+            NextClassWidgetProvider.refreshAllWidgets(getContext());
         } else {
             ScheduleWidgetStore.clearPayload(getContext(), "pending");
             ScheduleWidgetProvider.refreshAllWidgets(getContext());
+            NextClassWidgetProvider.refreshAllWidgets(getContext());
             ScheduleWidgetProvider.setWidgetEnabled(getContext(), false);
+            NextClassWidgetProvider.setWidgetEnabled(getContext(), false);
         }
 
         JSObject ret = new JSObject();
@@ -35,7 +39,9 @@ public class ScheduleWidgetPlugin extends Plugin {
         String reason = call.getString("reason", "unauthenticated");
         ScheduleWidgetStore.clearPayload(getContext(), reason);
         ScheduleWidgetProvider.refreshAllWidgets(getContext());
+        NextClassWidgetProvider.refreshAllWidgets(getContext());
         ScheduleWidgetProvider.setWidgetEnabled(getContext(), false);
+        NextClassWidgetProvider.setWidgetEnabled(getContext(), false);
         JSObject ret = new JSObject();
         ret.put("ok", true);
         call.resolve(ret);

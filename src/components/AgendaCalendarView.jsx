@@ -12,6 +12,7 @@ import {
 export default function AgendaCalendarView({
   schedules = [],
   agendaEvents = [],
+  dailyThoughts = [],
   editMode = false,
   weekStartDay = 0,
   onSelectDay,
@@ -45,6 +46,11 @@ export default function AgendaCalendarView({
     }
     return map;
   }, [weeks, agendaEvents]);
+
+  const thoughtDatesSet = useMemo(
+    () => new Set((dailyThoughts || []).map((t) => t.date).filter(Boolean)),
+    [dailyThoughts]
+  );
 
   const goPrevMonth = () => {
     setCursor((prev) =>
@@ -148,6 +154,7 @@ export default function AgendaCalendarView({
                   ? scheduleLayout.cellMeta[wIdx + 1]?.[cIdx] || null
                   : null;
               const evCount = eventCountByIso.get(cell.iso) || 0;
+              const hasThought = thoughtDatesSet.has(cell.iso);
               const rowHasLabel = scheduleLayout.rowHasLabel[wIdx];
 
               const borderColor = 'rgba(90, 173, 214, 0.72)';
@@ -196,7 +203,9 @@ export default function AgendaCalendarView({
                   <button
                     type="button"
                     onClick={() => onSelectDay(cell.iso)}
-                    title={`Ver itinerario del ${cell.day}/${cell.month}/${cell.year}`}
+                    title={`Ver itinerario del ${cell.day}/${cell.month}/${cell.year}${
+                      hasThought ? ' · Tiene entrada en Mis pensamientos' : ''
+                    }`}
                     className={`relative z-10 w-10 h-10 sm:w-12 sm:h-12 rounded-full border flex items-center justify-center text-xs sm:text-sm font-bold transition-all cursor-pointer ${
                       cell.isToday
                         ? 'bg-gradient-to-b from-[#E3F4FC] to-[#C8EAFA] border-[#1A9CD8] text-[#045C87] ring-2 ring-[#64C3EE]/55 shadow-[0_1px_3px_rgba(0,132,180,0.22)]'
@@ -205,6 +214,28 @@ export default function AgendaCalendarView({
                         : 'bg-[#F5F8FA]/80 border-[#DCE6EC] text-[#99AAB5] opacity-65 hover:opacity-100 hover:border-[#8EC1DA]'
                     }`}
                   >
+                    {hasThought && (
+                      <span
+                        className="pointer-events-none absolute -top-1 -left-1 flex items-center justify-center drop-shadow-[0_1px_1px_rgba(0,0,0,0.28)]"
+                        style={{ transform: 'rotate(-18deg)' }}
+                        title="Tiene entrada en Mis pensamientos"
+                      >
+                        <svg
+                          viewBox="0 0 24 24"
+                          className="w-[16px] h-[16px] sm:w-[18px] sm:h-[18px]"
+                          aria-hidden="true"
+                        >
+                          <path
+                            d="M12 2.2l2.92 5.92 6.53.95-4.73 4.61 1.12 6.5L12 17.1l-5.84 3.08 1.12-6.5L2.55 9.07l6.53-.95L12 2.2z"
+                            fill="#FFD43B"
+                            stroke="#B77900"
+                            strokeWidth="1.7"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      </span>
+                    )}
+
                     <span>{cell.day}</span>
 
                     {evCount > 0 && (

@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect, useRef } from 'react';
+import React, { useMemo, useState, useEffect, useLayoutEffect, useRef } from 'react';
 import {
   ArrowLeft,
   Plus,
@@ -6,13 +6,18 @@ import {
   ZoomOut,
   RotateCcw,
   Sun,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   ChevronDown,
   ArrowLeftRight,
   CalendarRange,
-  Layers
+  Layers,
+  PenLine
 } from 'lucide-react';
 import { isLightColor } from '../utils/constants';
+import { sanitizeHtml } from '../utils/html';
+import { paginateHtmlToPages } from '../utils/paginateHtml';
 import {
   computeAutoFitTimeRange,
   computeOverlapLayout,
@@ -27,7 +32,8 @@ import {
   getTodayIso,
   hasScheduleVariants,
   parseIsoDate,
-  resolveScheduleVariant
+  resolveScheduleVariant,
+  shiftIsoDate
 } from '../utils/agenda';
 
 function getCurrentClockState() {
@@ -38,15 +44,186 @@ function getCurrentClockState() {
   };
 }
 
+const PAGINATION_FOOTER_H = 44;
+
+function DayThoughtPanel({ thought, selectedDate, editMode = false, onOpenThoughtDate }) {
+  const panelRef = useRef(null);
+  const headerRef = useRef(null);
+  const viewportRef = useRef(null);
+  const sanitizedHtml = useMemo(
+    () => (thought?.content ? sanitizeHtml(thought.content) : ''),
+    [thought?.content]
+  );
+  const [metrics, setMetrics] = useState({ width: 0, fullHeight: 0 });
+  const [pageIndex, setPageIndex] = useState(0);
+
+  useEffect(() => {
+    setPageIndex(0);
+  }, [selectedDate, sanitizedHtml]);
+
+  useLayoutEffect(() => {
+    const panelEl = panelRef.current;
+    const headerEl = headerRef.current;
+    const vpEl = viewportRef.current;
+    if (!panelEl || !headerEl || !vpEl) return;
+
+    const measure = () => {
+      const vpStyle = window.getComputedStyle(vpEl);
+      const padX = (parseFloat(vpStyle.paddingLeft) || 0) + (parseFloat(vpStyle.paddingRight) || 0);
+      const padY = (parseFloat(vpStyle.paddingTop) || 0) + (parseFloat(vpStyle.paddingBottom) || 0);
+      const w = Math.max(0, Math.floor(panelEl.clientWidth - padX));
+      const fullH = Math.max(0, Math.floor(panelEl.clientHeight - headerEl.offsetHeight - padY - 2));
+      setMetrics((prev) =>
+        prev.width === w && prev.fullHeight === fullH ? prev : { width: w, fullHeight: fullH }
+      );
+    };
+
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(panelEl);
+      ro.observe(headerEl);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [sanitizedHtml]);
+
+  const pages = useMemo(() => {
+    if (!sanitizedHtml) return [];
+    if (metrics.width <= 0 || metrics.fullHeight <= 0) return [sanitizedHtml];
+    const singlePass = paginateHtmlToPages(sanitizedHtml, {
+      width: metrics.width,
+      height: metrics.fullHeight,
+      className: 'rich-content'
+    });
+    if (singlePass.length <= 1) return singlePass;
+    return paginateHtmlToPages(sanitizedHtml, {
+      width: metrics.width,
+      height: Math.max(80, metrics.fullHeight - PAGINATION_FOOTER_H),
+      className: 'rich-content'
+    });
+  }, [sanitizedHtml, metrics.width, metrics.fullHeight]);
+
+  const totalPages = pages.length;
+  const safePageIndex = totalPages > 0 ? Math.min(pageIndex, totalPages - 1) : 0;
+
+  return (
+    <div
+      ref={panelRef}
+      className={`flex-1 ${
+        thought ? 'h-[420px]' : 'min-h-[220px]'
+      } lg:h-full flex flex-col rounded-[5px] border border-[#B6CFDD] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.05)] overflow-hidden`}
+    >
+      <div
+        ref={headerRef}
+        className="tw-subbar px-3.5 py-2.5 border-b border-[#C6D9E3] flex items-center justify-between gap-2 shrink-0"
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="shrink-0 flex items-center" style={{ transform: 'rotate(-18deg)' }}>
+            <svg viewBox="0 0 24 24" className="w-4 h-4" aria-hidden="true">
+              <path
+                d="M12 2.2l2.92 5.92 6.53.95-4.73 4.61 1.12 6.5L12 17.1l-5.84 3.08 1.12-6.5L2.55 9.07l6.53-.95L12 2.2z"
+                fill="#FFD43B"
+                stroke="#B77900"
+                strokeWidth="1.7"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </span>
+          <div className="min-w-0">
+            <h3 className="text-xs font-bold text-[#222222] leading-tight truncate">
+              Entrada del día
+            </h3>
+            <p className="text-[10px] text-[#667788] leading-tight truncate">
+              Mis pensamientos
+            </p>
+          </div>
+        </div>
+
+        {editMode && onOpenThoughtDate && (
+          <button
+            type="button"
+            onClick={() => onOpenThoughtDate(selectedDate)}
+            className="tw-btn-secondary inline-flex items-center gap-1 px-2 py-1 text-[11px] font-bold cursor-pointer shrink-0"
+            title="Editar esta fecha en Mis pensamientos"
+          >
+            <PenLine size={11} />
+            <span>{thought ? 'Editar' : 'Escribir'}</span>
+          </button>
+        )}
+      </div>
+
+      <div ref={viewportRef} className="flex-1 min-h-0 overflow-hidden px-4 sm:px-5 py-4">
+        {thought && totalPages > 0 ? (
+          <div
+            className="rich-content"
+            dangerouslySetInnerHTML={{ __html: pages[safePageIndex] || '' }}
+          />
+        ) : (
+          <div className="h-full flex flex-col items-center justify-center text-center px-3">
+            <p className="text-xs font-semibold text-[#778899]">
+              No hay entrada en Mis pensamientos para este día.
+            </p>
+            {editMode && onOpenThoughtDate && (
+              <button
+                type="button"
+                onClick={() => onOpenThoughtDate(selectedDate)}
+                className="tw-btn-secondary mt-3 inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold cursor-pointer"
+              >
+                <PenLine size={12} />
+                <span>Escribir entrada del día</span>
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {totalPages > 1 && (
+        <div className="shrink-0 h-[44px] border-t border-[#DDE8EE] bg-[#F7FBFD] px-3.5 flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
+            disabled={safePageIndex <= 0}
+            className="tw-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold disabled:opacity-40 cursor-pointer"
+            aria-label="Página anterior"
+            title="Página anterior"
+          >
+            <ChevronLeft size={14} />
+          </button>
+
+          <span className="text-[11px] font-bold text-[#445566] tabular-nums">
+            Página {safePageIndex + 1} de {totalPages}
+          </span>
+
+          <button
+            type="button"
+            onClick={() => setPageIndex((p) => Math.min(totalPages - 1, p + 1))}
+            disabled={safePageIndex >= totalPages - 1}
+            className="tw-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold disabled:opacity-40 cursor-pointer"
+            aria-label="Página siguiente"
+            title="Página siguiente"
+          >
+            <ChevronRight size={14} />
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function AgendaDayDetailView({
   selectedDate,
   schedules = [],
   agendaEvents = [],
+  dailyThoughts = [],
   editMode = false,
   weekStartDay = 0,
   onBackToCalendar,
+  onSelectDate,
   onAddEventForDate,
-  onSelectItem
+  onSelectItem,
+  onOpenThoughtDate
 }) {
   const parsed = parseIsoDate(selectedDate);
   const dow = parsed ? getMondayDayOfWeek(parsed.year, parsed.month, parsed.day) : 0;
@@ -77,6 +254,11 @@ export default function AgendaDayDetailView({
   const dayEvents = useMemo(
     () => getEventsForDate(agendaEvents, selectedDate),
     [agendaEvents, selectedDate]
+  );
+
+  const dayThought = useMemo(
+    () => dailyThoughts.find((t) => t.date === selectedDate) || null,
+    [dailyThoughts, selectedDate]
   );
 
   const allDayEvents = useMemo(
@@ -248,24 +430,60 @@ export default function AgendaDayDetailView({
             </h2>
             <p className="text-[11px] text-[#667788]">
               Itinerario diario · {dayScheduleBlocks.length} bloque(s) fijos y {dayEvents.length} evento(s)
+              {dayThought ? ' · Con entrada del día' : ''}
             </p>
           </div>
         </div>
 
-        {editMode && (
-          <button
-            type="button"
-            onClick={() => onAddEventForDate(selectedDate)}
-            className="tw-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold cursor-pointer"
-          >
-            <Plus size={14} />
-            <span>Añadir evento</span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {onSelectDate && (
+            <div className="tw-segmented">
+              <button
+                type="button"
+                onClick={() => onSelectDate(shiftIsoDate(selectedDate, -1))}
+                className="tw-seg-btn p-1.5 cursor-pointer"
+                title="Día anterior"
+                aria-label="Día anterior"
+              >
+                <ChevronLeft size={15} />
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectDate(nowState.todayIso)}
+                className={`px-2.5 py-1 text-xs font-bold border-l border-[#B8C4CC] cursor-pointer ${
+                  isToday ? 'tw-seg-btn-active' : 'tw-seg-btn'
+                }`}
+              >
+                Hoy
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectDate(shiftIsoDate(selectedDate, 1))}
+                className="tw-seg-btn p-1.5 border-l border-[#B8C4CC] cursor-pointer"
+                title="Día siguiente"
+                aria-label="Día siguiente"
+              >
+                <ChevronRight size={15} />
+              </button>
+            </div>
+          )}
+
+          {editMode && (
+            <button
+              type="button"
+              onClick={() => onAddEventForDate(selectedDate)}
+              className="tw-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold cursor-pointer"
+            >
+              <Plus size={14} />
+              <span>Añadir evento</span>
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="p-4 sm:p-5 bg-white space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#667788]">
+      <div className="p-4 sm:p-5 bg-white grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5 items-stretch">
+        <div className="min-w-0 flex flex-col space-y-3 lg:h-[560px]">
+        <div className="pl-[50px] sm:pl-[54px] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#667788]">
           <span>
             Franja horaria:{' '}
             <strong className="text-[#222222]">
@@ -329,13 +547,11 @@ export default function AgendaDayDetailView({
         </div>
 
         {/* Contenedor de marcas de hora externas + caja del itinerario */}
-        <div>
+        <div className="flex-1 min-h-0 flex flex-col">
           {/* Fila 1: Todo el día (si hay eventos de todo el día) */}
           {allDayEvents.length > 0 && (
-            <div className="flex items-stretch">
-              <div className="w-[74px] sm:w-[82px] shrink-0 px-1.5 py-2.5 flex items-center justify-end text-[10px] font-bold text-[#667788] uppercase">
-                Todo el día
-              </div>
+            <div className="flex items-stretch shrink-0">
+              <div className="w-[50px] sm:w-[54px] shrink-0" aria-hidden="true" />
               <div className="flex-1 min-w-0 tw-subbar rounded-t-[5px] border border-b-0 border-[#B6CFDD] px-3 py-2.5 space-y-1.5">
                 <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#00668C]">
                   <Sun size={12} />
@@ -354,9 +570,6 @@ export default function AgendaDayDetailView({
                         style={{ backgroundColor: ev.color || '#0084B4' }}
                       />
                       <span className="text-xs font-bold text-[#222222]">{ev.title}</span>
-                      <span className="px-1.5 py-0.2 rounded-[3px] bg-[#E8F4FA] border border-[#B4D8EA] text-[10px] font-bold text-[#056DA1]">
-                        todo el día
-                      </span>
                     </button>
                   ))}
                 </div>
@@ -367,9 +580,9 @@ export default function AgendaDayDetailView({
           {/* Fila 2: Marcas de hora externas + cuerpo horario 16:11 */}
           <div
             ref={gridAreaRef}
-            className="w-full aspect-[16/11] min-h-[340px] flex items-stretch select-none"
+            className="w-full aspect-[16/11] min-h-[340px] lg:aspect-auto lg:min-h-0 lg:flex-1 flex items-stretch select-none"
           >
-            <div className="w-[74px] sm:w-[82px] shrink-0 relative h-full">
+            <div className="w-[50px] sm:w-[54px] shrink-0 relative h-full">
               {timeMarks.slice(0, -1).map((m, idx) => {
                 const isHour = m % 60 === 0;
                 const isTwoHour = m % 120 === 0;
@@ -382,11 +595,11 @@ export default function AgendaDayDetailView({
                       height: `${(1 / totalSlots) * 100}%`,
                       top: `${(idx / totalSlots) * 100}%`
                     }}
-                    className="absolute inset-x-0 pr-2.5 flex items-start justify-end select-none"
+                    className="absolute inset-x-0 pr-2 flex items-start justify-end select-none"
                   >
                     {showLabel && (
                       <span
-                        className={`text-[10px] leading-none pt-0.5 tabular-nums ${
+                        className={`text-[10px] leading-none pt-0.5 tabular-nums whitespace-nowrap ${
                           isHour ? 'font-bold text-[#445566]' : 'text-[#99AAB5]'
                         }`}
                       >
@@ -400,7 +613,7 @@ export default function AgendaDayDetailView({
               {showNowIndicator && (
                 <div
                   style={{ top: `${nowPct}%` }}
-                  className="pointer-events-none absolute right-1.5 z-20 -translate-y-1/2 bg-[#D93025] text-white text-[9px] font-bold px-1.5 py-0.5 rounded-[3px] shadow-xs tabular-nums leading-none"
+                  className="pointer-events-none absolute right-1 z-20 -translate-y-1/2 bg-[#D93025] text-white text-[9px] font-bold px-1.5 py-0.5 rounded-[3px] shadow-xs tabular-nums whitespace-nowrap leading-none"
                 >
                   {formatMinutesTo12h(nowState.minutes)}
                 </div>
@@ -561,6 +774,16 @@ export default function AgendaDayDetailView({
               )}
             </div>
           </div>
+        </div>
+        </div>
+
+        <div className="min-w-0 flex flex-col lg:h-[560px]">
+          <DayThoughtPanel
+            thought={dayThought}
+            selectedDate={selectedDate}
+            editMode={editMode}
+            onOpenThoughtDate={onOpenThoughtDate}
+          />
         </div>
       </div>
     </section>

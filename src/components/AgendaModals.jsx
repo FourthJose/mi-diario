@@ -15,6 +15,7 @@ import {
   CalendarRange
 } from 'lucide-react';
 import { isLightColor } from '../utils/constants';
+import { requestAgendaNotificationPermission } from '../utils/notificationBridge';
 import {
   AGENDA_COLOR_PRESETS,
   MAX_SCHEDULE_VARIANTS,
@@ -39,6 +40,73 @@ import {
 } from '../utils/agenda';
 
 const TIME_OPTIONS = buildTimeOptions(30);
+
+export function NotificationBellIcon({
+  enabled = false,
+  size = 15,
+  filled = false,
+  className = ''
+}) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={`shrink-0 ${className}`.trim()}
+      aria-hidden="true"
+    >
+      <path
+        d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"
+        fill={enabled && filled ? 'currentColor' : 'none'}
+        fillOpacity={enabled && filled ? 0.22 : 0}
+      />
+      <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+      {!enabled && (
+        <>
+          <line x1="3" y1="3" x2="21" y2="21" stroke="white" strokeWidth="3.6" opacity="0.45" />
+          <line x1="3" y1="3" x2="21" y2="21" stroke="currentColor" strokeWidth="2.1" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+function NotificationToggleRow({ enabled, onToggle, label, hint }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      className={`w-full text-left px-3 py-2.5 rounded-[5px] border flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+        enabled
+          ? 'border-[#7CBCD8] bg-[#EEF8FD] hover:bg-[#E4F4FC]'
+          : 'border-[#D5E2E9] bg-[#F7FAFC] hover:bg-[#EFF5F8]'
+      }`}
+    >
+      <div className="flex items-center gap-2.5 min-w-0">
+        <span
+          className={`w-8 h-8 rounded-[4px] border flex items-center justify-center shrink-0 ${
+            enabled
+              ? 'bg-gradient-to-b from-[#55CEF7] to-[#0284BA] border-[#056DA1] text-white shadow-xs'
+              : 'bg-white border-[#C5D3DC] text-[#778899]'
+          }`}
+        >
+          <NotificationBellIcon enabled={enabled} size={16} filled />
+        </span>
+        <div className="min-w-0">
+          <p className="text-xs font-bold text-[#222222] leading-tight">
+            {label} · {enabled ? 'Activadas' : 'Desactivadas'}
+          </p>
+          <p className="text-[11px] text-[#556677] leading-snug mt-0.5">{hint}</p>
+        </div>
+      </div>
+    </button>
+  );
+}
 
 function getDefaultMonth() {
   return getTodayIso().slice(0, 7);
@@ -650,6 +718,7 @@ export function ScheduleBlockModal({
   const [group, setGroup] = useState('');
   const [details, setDetails] = useState('');
   const [color, setColor] = useState('#0084B4');
+  const [notifyEnabled, setNotifyEnabled] = useState(false);
   const [slots, setSlots] = useState([]);
   const [highlightSlotId, setHighlightSlotId] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -681,6 +750,7 @@ export function ScheduleBlockModal({
       setGroup(initialSubject.group || '');
       setDetails(initialSubject.details || '');
       setColor(initialSubject.color || '#0084B4');
+      setNotifyEnabled(Boolean(initialSubject.notifyEnabled));
       const clonedSlots =
         Array.isArray(initialSubject.slots) && initialSubject.slots.length > 0
           ? initialSubject.slots.map(mapSlotToState)
@@ -694,6 +764,7 @@ export function ScheduleBlockModal({
       setGroup('');
       setDetails('');
       setColor('#0084B4');
+      setNotifyEnabled(false);
       setSlots([initialSlot]);
       setHighlightSlotId(initialSlot.id);
     }
@@ -721,6 +792,7 @@ export function ScheduleBlockModal({
       setGroup('');
       setDetails('');
       setColor('#0084B4');
+      setNotifyEnabled(false);
       setSlots([freshSlot]);
       setHighlightSlotId(freshSlot.id);
       return;
@@ -746,6 +818,7 @@ export function ScheduleBlockModal({
     setGroup(found.group || '');
     setDetails(found.details || '');
     setColor(found.color || '#0084B4');
+    setNotifyEnabled(Boolean(found.notifyEnabled));
     setSlots([...cloned, appendedSlot]);
     setHighlightSlotId(appendedSlot.id);
   };
@@ -875,6 +948,7 @@ export function ScheduleBlockModal({
         group: group.trim(),
         color,
         details: details.trim(),
+        notifyEnabled: Boolean(notifyEnabled),
         slots: slots.map((sl) => {
           const base = {
             id: sl.id,
@@ -1451,6 +1525,17 @@ export function ScheduleBlockModal({
               ))}
             </div>
           </div>
+
+          <NotificationToggleRow
+            enabled={notifyEnabled}
+            onToggle={() => {
+              const next = !notifyEnabled;
+              setNotifyEnabled(next);
+              if (next) requestAgendaNotificationPermission();
+            }}
+            label="Notificaciones de la asignatura"
+            hint="Notificar 20 min antes de cada clase (en la app)"
+          />
         </form>
 
         <div className="tw-modal-footer px-5 py-3 flex items-center justify-between gap-2 shrink-0">
@@ -1512,6 +1597,7 @@ export function AgendaEventModal({
   const [details, setDetails] = useState('');
   const [color, setColor] = useState('#0084B4');
   const [allDay, setAllDay] = useState(false);
+  const [notifyEnabled, setNotifyEnabled] = useState(false);
   const [startMin, setStartMin] = useState(600);
   const [endMin, setEndMin] = useState(660);
 
@@ -1540,6 +1626,7 @@ export function AgendaEventModal({
     setDetails(initialEvent?.details || '');
     setColor(initialEvent?.color || '#0084B4');
     setAllDay(Boolean(initialEvent?.allDay));
+    setNotifyEnabled(Boolean(initialEvent?.notifyEnabled));
     setStartMin(initialEvent?.startMin !== undefined ? Number(initialEvent.startMin) : 600);
     setEndMin(initialEvent?.endMin !== undefined ? Number(initialEvent.endMin) : 660);
 
@@ -1647,6 +1734,7 @@ export function AgendaEventModal({
         allDay: Boolean(allDay),
         startMin: Number(startMin),
         endMin: Number(endMin),
+        notifyEnabled: Boolean(notifyEnabled),
         recurrence,
         createdAt: initialEvent?.createdAt || nowIso,
         updatedAt: nowIso
@@ -1996,6 +2084,21 @@ export function AgendaEventModal({
               className="tw-input w-full px-3 py-2 text-xs"
             />
           </div>
+
+          <NotificationToggleRow
+            enabled={notifyEnabled}
+            onToggle={() => {
+              const next = !notifyEnabled;
+              setNotifyEnabled(next);
+              if (next) requestAgendaNotificationPermission();
+            }}
+            label="Notificaciones del evento"
+            hint={
+              allDay
+                ? 'Notificar el día anterior a las 6:00 PM y el día del evento a las 10:00 AM (en la app)'
+                : 'Notificar 20 min antes del evento (en la app)'
+            }
+          />
         </form>
 
         <div className="tw-modal-footer px-5 py-3 flex items-center justify-between gap-2 shrink-0">
@@ -2041,6 +2144,8 @@ export function AgendaEventModal({
 export function AgendaItemDetailModal({
   item, // { kind: 'block' | 'event', data, schedule? }
   editMode = false,
+  canToggleNotify = false,
+  onToggleNotify,
   onEditEvent,
   onDeleteEvent,
   onClose
@@ -2061,6 +2166,14 @@ export function AgendaItemDetailModal({
   const schedule = item.schedule;
   const color = entry?.color || '#0084B4';
   const light = isLightColor(color);
+  const notifyEnabled = isBlock
+    ? Boolean(entry?.notifyEnabled ?? entry?.subject?.notifyEnabled)
+    : Boolean(entry?.notifyEnabled);
+  const notifyHintText = isBlock
+    ? 'Notificar 20 min antes de cada clase'
+    : entry?.allDay
+    ? 'Día anterior a las 6:00 PM y día del evento a las 10:00 AM'
+    : 'Notificar 20 min antes del evento';
 
   return (
     <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3 sm:p-5">
@@ -2072,20 +2185,50 @@ export function AgendaItemDetailModal({
             color: light ? '#1F2428' : '#FFFFFF'
           }}
         >
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <p className="text-[10px] font-bold uppercase tracking-wider opacity-85">
               {isBlock ? 'Bloque de horario fijo' : 'Evento de agenda'}
             </p>
             <h2 className="text-[16px] font-bold truncate">{entry.title}</h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1 rounded-[4px] bg-black/15 hover:bg-black/25 transition-colors cursor-pointer shrink-0"
-            aria-label="Cerrar"
-          >
-            <X size={17} />
-          </button>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            {canToggleNotify && onToggleNotify ? (
+              <button
+                type="button"
+                onClick={() => onToggleNotify(item)}
+                className={`p-1.5 rounded-[4px] transition-colors cursor-pointer ${
+                  notifyEnabled
+                    ? 'bg-black/25 hover:bg-black/35'
+                    : 'bg-black/10 hover:bg-black/20 opacity-85'
+                }`}
+                title={
+                  notifyEnabled
+                    ? `Notificaciones activadas (${notifyHintText}). Toca para desactivar.`
+                    : `Sin notificaciones. Toca para activar (${notifyHintText}).`
+                }
+                aria-label={notifyEnabled ? 'Desactivar notificaciones' : 'Activar notificaciones'}
+              >
+                <NotificationBellIcon enabled={notifyEnabled} size={16} filled />
+              </button>
+            ) : (
+              <span
+                className="p-1.5 rounded-[4px] bg-black/10 opacity-85"
+                title={notifyEnabled ? `Notificaciones activas (${notifyHintText})` : 'Sin notificaciones'}
+              >
+                <NotificationBellIcon enabled={notifyEnabled} size={16} filled />
+              </span>
+            )}
+
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1 rounded-[4px] bg-black/15 hover:bg-black/25 transition-colors cursor-pointer shrink-0"
+              aria-label="Cerrar"
+            >
+              <X size={17} />
+            </button>
+          </div>
         </div>
 
         <div className="p-5 space-y-3 bg-white text-xs text-[#333333] overflow-y-auto max-h-[70vh]">
@@ -2213,6 +2356,26 @@ export function AgendaItemDetailModal({
               </div>
             </>
           )}
+
+          <div className="pt-2 border-t border-[#E6EFF3]">
+            <div className="flex items-center gap-2 text-[#445566]">
+              <NotificationBellIcon
+                enabled={notifyEnabled}
+                size={14}
+                filled
+                className={notifyEnabled ? 'text-[#0084B4]' : 'text-[#8899A6]'}
+              />
+              <span>
+                {notifyEnabled ? (
+                  <>
+                    <strong className="text-[#056DA1]">Notificaciones activas</strong> · {notifyHintText}
+                  </>
+                ) : (
+                  'Sin notificaciones en la app'
+                )}
+              </span>
+            </div>
+          </div>
 
           <div className="pt-2 border-t border-[#E6EFF3]">
             <p className="text-[11px] font-bold text-[#667788] uppercase tracking-wider mb-1">

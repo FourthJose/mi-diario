@@ -13,6 +13,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ScheduleWidgetPlugin.class);
         registerPlugin(NativeGoogleAuthPlugin.class);
         registerPlugin(ScheduleExportPlugin.class);
+        registerPlugin(AgendaNotificationPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(
             this,

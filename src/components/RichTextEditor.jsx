@@ -8,16 +8,22 @@ import {
   Italic,
   Underline as UnderlineIcon,
   Strikethrough,
+  Heading1,
   Heading2,
   Heading3,
   List,
   ListOrdered,
   Quote,
+  Code,
+  Code2,
+  Minus,
   AlignLeft,
   AlignCenter,
   AlignRight,
+  AlignJustify,
   Link2,
   Unlink,
+  RemoveFormatting,
   Undo2,
   Redo2,
   Check,
@@ -46,16 +52,20 @@ export default function RichTextEditor({
   value,
   onChange,
   placeholder = 'Escribe los detalles de este acontecimiento...',
-  variant = 'default'
+  variant = 'default',
+  mode = 'compact',
+  stickyToolbar = false,
+  onEditorReady
 }) {
   const isFutureVariant = variant === 'future';
+  const isDocumentMode = mode === 'document';
   const [showLinkInput, setShowLinkInput] = useState(false);
   const [linkUrl, setLinkUrl] = useState('');
 
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
-        heading: { levels: [2, 3] },
+        heading: { levels: isDocumentMode ? [1, 2, 3] : [2, 3] },
         link: {
           openOnClick: false,
           HTMLAttributes: {
@@ -76,6 +86,12 @@ export default function RichTextEditor({
       onChange(ed.getHTML());
     }
   });
+
+  useEffect(() => {
+    if (editor && typeof onEditorReady === 'function') {
+      onEditorReady(editor);
+    }
+  }, [editor, onEditorReady]);
 
   useEffect(() => {
     if (!editor) return;
@@ -113,7 +129,9 @@ export default function RichTextEditor({
 
   return (
     <div
-      className={`rounded-[4px] overflow-hidden shadow-[inset_0_1px_2px_rgba(0,0,0,0.08)] focus-within:border-[#4EB1E8] focus-within:shadow-[0_0_6px_rgba(82,168,236,0.6)] transition-all ${
+      className={`rounded-[4px] ${
+        isDocumentMode ? 'overflow-x-clip' : 'overflow-hidden'
+      } shadow-[inset_0_1px_2px_rgba(0,0,0,0.08)] focus-within:border-[#4EB1E8] focus-within:shadow-[0_0_6px_rgba(82,168,236,0.6)] transition-all ${
         isFutureVariant
           ? 'border border-dashed border-[#74B1D3] bg-[#F8FCFE]'
           : 'border border-[#B9C8D1] border-t-[#A2B3BE] bg-white'
@@ -121,6 +139,8 @@ export default function RichTextEditor({
     >
       <div
         className={`flex flex-wrap items-center gap-0.5 px-2 py-1.5 border-b shadow-[inset_0_1px_0_#FFFFFF] ${
+          isDocumentMode ? 'rounded-t-[3px]' : ''
+        } ${stickyToolbar ? 'sticky top-[44px] z-20' : ''} ${
           isFutureVariant
             ? 'bg-gradient-to-b from-[#F2F9FD] via-[#E6F3FA] to-[#D8EBF6] border-[#B4D4E6]'
             : 'bg-gradient-to-b from-[#FFFFFF] via-[#F3F3F3] to-[#E2E2E2] border-[#C5C5C5]'
@@ -154,9 +174,27 @@ export default function RichTextEditor({
         >
           <Strikethrough size={15} />
         </ToolbarButton>
+        {isDocumentMode && (
+          <ToolbarButton
+            active={editor.isActive('code')}
+            onClick={() => editor.chain().focus().toggleCode().run()}
+            title="Código en línea"
+          >
+            <Code size={15} />
+          </ToolbarButton>
+        )}
 
         <div className="w-px h-4 bg-[#CCCCCC] mx-1.5" />
 
+        {isDocumentMode && (
+          <ToolbarButton
+            active={editor.isActive('heading', { level: 1 })}
+            onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
+            title="Título principal"
+          >
+            <Heading1 size={15} />
+          </ToolbarButton>
+        )}
         <ToolbarButton
           active={editor.isActive('heading', { level: 2 })}
           onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
@@ -195,6 +233,24 @@ export default function RichTextEditor({
         >
           <Quote size={15} />
         </ToolbarButton>
+        {isDocumentMode && (
+          <>
+            <ToolbarButton
+              active={editor.isActive('codeBlock')}
+              onClick={() => editor.chain().focus().toggleCodeBlock().run()}
+              title="Bloque de código"
+            >
+              <Code2 size={15} />
+            </ToolbarButton>
+            <ToolbarButton
+              active={false}
+              onClick={() => editor.chain().focus().setHorizontalRule().run()}
+              title="Línea divisoria"
+            >
+              <Minus size={15} />
+            </ToolbarButton>
+          </>
+        )}
 
         <div className="w-px h-4 bg-[#CCCCCC] mx-1.5" />
 
@@ -219,6 +275,15 @@ export default function RichTextEditor({
         >
           <AlignRight size={15} />
         </ToolbarButton>
+        {isDocumentMode && (
+          <ToolbarButton
+            active={editor.isActive({ textAlign: 'justify' })}
+            onClick={() => editor.chain().focus().setTextAlign('justify').run()}
+            title="Justificar"
+          >
+            <AlignJustify size={15} />
+          </ToolbarButton>
+        )}
 
         <div className="w-px h-4 bg-[#CCCCCC] mx-1.5" />
 
@@ -236,6 +301,15 @@ export default function RichTextEditor({
             title="Quitar enlace"
           >
             <Unlink size={15} />
+          </ToolbarButton>
+        )}
+        {isDocumentMode && (
+          <ToolbarButton
+            active={false}
+            onClick={() => editor.chain().focus().clearNodes().unsetAllMarks().run()}
+            title="Limpiar formato"
+          >
+            <RemoveFormatting size={15} />
           </ToolbarButton>
         )}
 
@@ -293,7 +367,18 @@ export default function RichTextEditor({
         </div>
       )}
 
-      <div className={`p-3.5 max-h-72 overflow-y-auto ${isFutureVariant ? 'tw-future-prose' : ''}`}>
+      <div
+        onClick={(e) => {
+          if (isDocumentMode && e.target === e.currentTarget) {
+            editor.chain().focus('end').run();
+          }
+        }}
+        className={
+          isDocumentMode
+            ? 'tw-thought-editor rounded-b-[3px] px-5 sm:px-8 py-6 sm:py-8 min-h-[500px] sm:min-h-[620px] cursor-text'
+            : `p-3.5 max-h-72 overflow-y-auto ${isFutureVariant ? 'tw-future-prose' : ''}`
+        }
+      >
         <EditorContent editor={editor} />
       </div>
     </div>

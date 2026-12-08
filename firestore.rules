@@ -44,51 +44,42 @@ service cloud.firestore {
       return isOwner() || (isAdmin() && myUser().canEditDiary == true && myUser().canGrantEditDiary == true);
     }
 
+    function isDiaryCollection(col) {
+      return col in [
+        'ratings',
+        'occurrences',
+        'characters',
+        'goals',
+        'occurrenceCategories',
+        'goalCategories',
+        'characterFranchises',
+        'media',
+        'schedules',
+        'agendaEvents',
+        'dailyThoughts'
+      ];
+    }
+
+    function isValidUsername(name, nameLower) {
+      return name is string
+        && nameLower is string
+        && name.size() >= 1
+        && name.size() <= 40
+        && nameLower == name.lower();
+    }
+
     // Colecciones del diario: solo lectura si está aprobado, solo escritura si puede editar el diario
-    match /ratings/{docId} {
-      allow read: if isApproved();
-      allow write: if canEditDiary();
+    match /{col}/{docId} {
+      allow read: if isDiaryCollection(col) && isApproved();
+      allow write: if isDiaryCollection(col) && canEditDiary();
     }
-    match /occurrences/{docId} {
-      allow read: if isApproved();
-      allow write: if canEditDiary();
-    }
-    match /characters/{docId} {
-      allow read: if isApproved();
-      allow write: if canEditDiary();
-    }
-    match /goals/{docId} {
-      allow read: if isApproved();
-      allow write: if canEditDiary();
-    }
-    match /occurrenceCategories/{docId} {
-      allow read: if isApproved();
-      allow write: if canEditDiary();
-    }
-    match /goalCategories/{docId} {
-      allow read: if isApproved();
-      allow write: if canEditDiary();
-    }
-    match /characterFranchises/{docId} {
-      allow read: if isApproved();
-      allow write: if canEditDiary();
-    }
-    match /media/{docId} {
-      allow read: if isApproved();
-      allow write: if canEditDiary();
-    }
-    match /schedules/{docId} {
-      allow read: if isApproved();
-      allow write: if canEditDiary();
-    }
-    match /agendaEvents/{docId} {
-      allow read: if isApproved();
-      allow write: if canEditDiary();
-    }
+
     match /appMeta/diarySync {
       allow read: if isApproved();
-      allow write: if canEditDiary();
+      allow create, update: if canEditDiary();
+      allow delete: if isOwner();
     }
+
     match /appMeta/{docId} {
       allow read: if isApproved();
       allow write: if isOwner();
@@ -96,11 +87,17 @@ service cloud.firestore {
 
     // Índice de exclusividad de nombres de usuario
     match /usernames/{usernameLower} {
-      allow read: if isSignedIn();
+      allow get: if isSignedIn();
+      allow list: if isAdminOrOwner();
       allow create: if isSignedIn() && (
         isOwner() ||
-        (!exists(/databases/$(database)/documents/usernames/$(usernameLower))
-          && request.resource.data.uid == request.auth.uid)
+        (
+          !exists(/databases/$(database)/documents/usernames/$(usernameLower))
+          && request.resource.data.keys().hasOnly(['uid', 'username'])
+          && request.resource.data.uid == request.auth.uid
+          && isValidUsername(request.resource.data.username, usernameLower)
+          && getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.usernameLower == usernameLower
+        )
       );
       allow update: if isOwner();
       allow delete: if isOwner()
@@ -126,11 +123,16 @@ service cloud.firestore {
           && request.resource.data.canGrantEditDiary == true
         ) || (
           request.resource.data.uid == uid
+          && request.auth.token.email is string
+          && request.resource.data.email == request.auth.token.email.lower()
+          && isValidUsername(request.resource.data.username, request.resource.data.usernameLower)
+          && request.resource.data.photoUrl == ''
           && request.resource.data.role == 'user'
           && request.resource.data.hierarchy == null
           && request.resource.data.approved == false
           && request.resource.data.canEditDiary == false
           && request.resource.data.canGrantEditDiary == false
+          && request.resource.data.lastUsernameChangeAt == null
           && request.resource.data.activeSessions is list
           && request.resource.data.activeSessions.size() <= 1
         )
@@ -151,9 +153,10 @@ service cloud.firestore {
           )
         )
         ||
-        // 2. Auto-edición del propio perfil (solo username, photoUrl, activeSessions, agendaDefaultView, updatedAt)
+        // 2. Auto-edición del propio perfil aprobado (username, usernameLower, lastUsernameChangeAt, photoUrl, activeSessions, agendaDefaultView, agendaWeekStart, updatedAt)
         (
           request.auth.uid == uid
+          && resource.data.approved == true
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['username', 'usernameLower', 'lastUsernameChangeAt', 'photoUrl', 'activeSessions', 'agendaDefaultView', 'agendaWeekStart', 'updatedAt'])
           && (
@@ -167,13 +170,10 @@ service cloud.firestore {
                 && request.resource.data.agendaWeekStart >= 0
                 && request.resource.data.agendaWeekStart <= 6)
           )
-          && request.resource.data.uid == resource.data.uid
-          && request.resource.data.email == resource.data.email
-          && request.resource.data.role == resource.data.role
-          && request.resource.data.hierarchy == resource.data.hierarchy
-          && request.resource.data.approved == resource.data.approved
-          && request.resource.data.canEditDiary == resource.data.canEditDiary
-          && request.resource.data.canGrantEditDiary == resource.data.canGrantEditDiary
+          && (
+            !('photoUrl' in request.resource.data)
+            || (request.resource.data.photoUrl is string && request.resource.data.photoUrl.size() <= 200000)
+          )
           && (
             (
               request.resource.data.username == resource.data.username
@@ -181,7 +181,11 @@ service cloud.firestore {
               && request.resource.data.lastUsernameChangeAt == resource.data.lastUsernameChangeAt
             )
             || (
-              resource.data.approved == true
+              isValidUsername(request.resource.data.username, request.resource.data.usernameLower)
+              && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.usernameLower)).data.uid == uid
+              && request.resource.data.lastUsernameChangeAt is int
+              && request.resource.data.lastUsernameChangeAt >= request.time.toMillis() - 300000
+              && request.resource.data.lastUsernameChangeAt <= request.time.toMillis() + 300000
               && (
                 resource.data.role == 'admin'
                 || resource.data.lastUsernameChangeAt == null
@@ -192,8 +196,7 @@ service cloud.firestore {
           && (
             request.resource.data.activeSessions == resource.data.activeSessions
             || (
-              resource.data.approved == true
-              && request.resource.data.activeSessions is list
+              request.resource.data.activeSessions is list
               && request.resource.data.activeSessions.size() <= (resource.data.role == 'admin' ? 5 : 4)
             )
           )
@@ -210,8 +213,12 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['approved', 'canEditDiary', 'activeSessions', 'updatedAt'])
           && (
+            request.resource.data.activeSessions == resource.data.activeSessions
+            || request.resource.data.activeSessions is list
+          )
+          && (
             request.resource.data.canEditDiary == resource.data.canEditDiary
-            || request.resource.data.canEditDiary == false
+            || (request.resource.data.approved == false && request.resource.data.canEditDiary == false)
             || canDelegateEditDiary()
           )
         )
@@ -220,6 +227,7 @@ service cloud.firestore {
         (
           isAdmin()
           && uid != request.auth.uid
+          && myUser().hierarchy is int
           && resource.data.role == 'admin'
           && resource.data.hierarchy is int
           && resource.data.hierarchy > myUser().hierarchy

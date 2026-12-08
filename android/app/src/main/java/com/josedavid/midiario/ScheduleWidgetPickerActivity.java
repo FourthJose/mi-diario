@@ -1,6 +1,7 @@
 package com.josedavid.midiario;
 
 import android.appwidget.AppWidgetManager;
+import android.appwidget.AppWidgetProviderInfo;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -18,7 +19,10 @@ import java.util.List;
  */
 public class ScheduleWidgetPickerActivity extends AppCompatActivity {
 
+    public static final String EXTRA_WIDGET_KIND = "widget_kind";
+
     private int appWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID;
+    private String widgetKind = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -32,6 +36,10 @@ public class ScheduleWidgetPickerActivity extends AppCompatActivity {
                     AppWidgetManager.EXTRA_APPWIDGET_ID,
                     AppWidgetManager.INVALID_APPWIDGET_ID
             );
+            String kind = intent.getStringExtra(EXTRA_WIDGET_KIND);
+            if (kind != null) {
+                widgetKind = kind;
+            }
         }
 
         if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
@@ -225,11 +233,7 @@ public class ScheduleWidgetPickerActivity extends AppCompatActivity {
                     varRow.setOnClickListener(v -> {
                         ScheduleWidgetStore.setSelectedScheduleId(this, appWidgetId, sch.id);
                         ScheduleWidgetStore.setSelectedVariantId(this, appWidgetId, variant.id);
-                        ScheduleWidgetProvider.updateWidget(
-                                this,
-                                AppWidgetManager.getInstance(this),
-                                appWidgetId
-                        );
+                        updateTargetWidget(appWidgetId);
                         Intent result = new Intent();
                         result.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
                         setResult(RESULT_OK, result);
@@ -253,11 +257,7 @@ public class ScheduleWidgetPickerActivity extends AppCompatActivity {
                 row.setOnClickListener(v -> {
                     ScheduleWidgetStore.setSelectedScheduleId(this, appWidgetId, sch.id);
                     ScheduleWidgetStore.setSelectedVariantId(this, appWidgetId, null);
-                    ScheduleWidgetProvider.updateWidget(
-                            this,
-                            AppWidgetManager.getInstance(this),
-                            appWidgetId
-                    );
+                    updateTargetWidget(appWidgetId);
                     Intent result = new Intent();
                     result.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
                     setResult(RESULT_OK, result);
@@ -266,6 +266,23 @@ public class ScheduleWidgetPickerActivity extends AppCompatActivity {
             }
 
             listContainer.addView(row);
+        }
+    }
+
+    private void updateTargetWidget(int targetId) {
+        AppWidgetManager manager = AppWidgetManager.getInstance(this);
+        boolean isNextClass = "next_class".equals(widgetKind);
+        if (!isNextClass) {
+            AppWidgetProviderInfo info = manager.getAppWidgetInfo(targetId);
+            if (info != null && info.provider != null
+                    && NextClassWidgetProvider.class.getName().equals(info.provider.getClassName())) {
+                isNextClass = true;
+            }
+        }
+        if (isNextClass) {
+            NextClassWidgetProvider.updateWidget(this, manager, targetId);
+        } else {
+            ScheduleWidgetProvider.updateWidget(this, manager, targetId);
         }
     }
 

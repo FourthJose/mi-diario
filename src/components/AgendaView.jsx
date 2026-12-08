@@ -16,6 +16,7 @@ import {
   hasScheduleVariants,
   resolveScheduleVariant
 } from '../utils/agenda';
+import { requestAgendaNotificationPermission } from '../utils/notificationBridge';
 
 function cloneSubjectsDeep(subjects = []) {
   return (Array.isArray(subjects) ? subjects : []).map((sub) => ({
@@ -40,11 +41,14 @@ function cloneSubjectsDeep(subjects = []) {
 export default function AgendaView({
   schedules = [],
   agendaEvents = [],
+  dailyThoughts = [],
   editMode = false,
+  canEditDiary = false,
   defaultView = 'schedule',
   weekStartDay = 0,
   onSaveSchedules,
   onSaveAgendaEvents,
+  onOpenThoughtDate,
   onShowToast
 }) {
   const [viewMode, setViewMode] = useState(
@@ -411,12 +415,104 @@ export default function AgendaView({
     setDetailItem(null);
   };
 
+  const handleToggleDetailNotify = async (item) => {
+    if (!item || !item.data) return;
+
+    if (item.kind === 'event') {
+      const targetEv = agendaEvents.find((ev) => ev.id === item.data.id) || item.data;
+      const nextEnabled = !Boolean(targetEv.notifyEnabled);
+      if (nextEnabled) {
+        await requestAgendaNotificationPermission();
+      }
+      const nowIso = new Date().toISOString();
+      const nextEvents = agendaEvents.map((ev) =>
+        ev.id === targetEv.id ? { ...ev, notifyEnabled: nextEnabled, updatedAt: nowIso } : ev
+      );
+      await onSaveAgendaEvents(
+        nextEvents,
+        nextEnabled ? 'Notificaciones activadas para el evento' : 'Notificaciones desactivadas para el evento'
+      );
+      setDetailItem((prev) =>
+        prev && prev.kind === 'event' && prev.data?.id === targetEv.id
+          ? { ...prev, data: { ...targetEv, notifyEnabled: nextEnabled, updatedAt: nowIso } }
+          : prev
+      );
+      return;
+    }
+
+    if (item.kind === 'block' && item.schedule) {
+      const targetSch = schedules.find((s) => s.id === item.schedule.id) || item.schedule;
+      const targetSubId = item.data.subjectId || item.data.subject?.id;
+      if (!targetSch || !targetSubId) return;
+
+      const currentEnabled = Boolean(item.data.notifyEnabled ?? item.data.subject?.notifyEnabled);
+      const nextEnabled = !currentEnabled;
+      if (nextEnabled) {
+        await requestAgendaNotificationPermission();
+      }
+
+      const nowIso = new Date().toISOString();
+      const mapSubjects = (list) =>
+        (Array.isArray(list) ? list : []).map((sub) =>
+          sub.id === targetSubId ? { ...sub, notifyEnabled: nextEnabled } : sub
+        );
+
+      let updatedSchedule;
+      if (hasScheduleVariants(targetSch)) {
+        const nextVariants = targetSch.variants.map((v) => ({
+          ...v,
+          subjects: mapSubjects(v.subjects)
+        }));
+        const activeVar =
+          nextVariants.find((v) => v.id === targetSch.activeVariantId) || nextVariants[0];
+        updatedSchedule = {
+          ...targetSch,
+          variants: nextVariants,
+          subjects: activeVar?.subjects || [],
+          updatedAt: nowIso
+        };
+      } else {
+        updatedSchedule = {
+          ...targetSch,
+          subjects: mapSubjects(targetSch.subjects),
+          updatedAt: nowIso
+        };
+      }
+
+      const nextSchedules = schedules.map((s) =>
+        s.id === updatedSchedule.id ? updatedSchedule : s
+      );
+      await onSaveSchedules(
+        nextSchedules,
+        nextEnabled
+          ? 'Notificaciones activadas para la asignatura'
+          : 'Notificaciones desactivadas para la asignatura'
+      );
+      setDetailItem((prev) =>
+        prev && prev.kind === 'block' && prev.data?.id === item.data.id
+          ? {
+              ...prev,
+              schedule: updatedSchedule,
+              data: {
+                ...prev.data,
+                notifyEnabled: nextEnabled,
+                subject: prev.data.subject
+                  ? { ...prev.data.subject, notifyEnabled: nextEnabled }
+                  : prev.data.subject
+              }
+            }
+          : prev
+      );
+    }
+  };
+
   return (
     <>
       {viewMode === 'calendar' && (
         <AgendaCalendarView
           schedules={schedules}
           agendaEvents={agendaEvents}
+          dailyThoughts={dailyThoughts}
           editMode={editMode}
           weekStartDay={weekStartDay}
           onSelectDay={(isoDate) => {
@@ -522,13 +618,16 @@ export default function AgendaView({
           selectedDate={selectedDate}
           schedules={schedules}
           agendaEvents={agendaEvents}
+          dailyThoughts={dailyThoughts}
           editMode={editMode}
           weekStartDay={weekStartDay}
           onBackToCalendar={() => setViewMode('calendar')}
+          onSelectDate={setSelectedDate}
           onAddEventForDate={(dateIso) =>
             setEventModal({ open: true, event: null, defaultDate: dateIso })
           }
           onSelectItem={(item) => setDetailItem(item)}
+          onOpenThoughtDate={onOpenThoughtDate}
         />
       )}
 
@@ -604,6 +703,8 @@ export default function AgendaView({
       <AgendaItemDetailModal
         item={detailItem}
         editMode={editMode}
+        canToggleNotify={canEditDiary || editMode}
+        onToggleNotify={handleToggleDetailNotify}
         onEditEvent={(ev) => {
           setDetailItem(null);
           setEventModal({ open: true, event: ev, defaultDate: getTodayIso() });

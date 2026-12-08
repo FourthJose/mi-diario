@@ -153,10 +153,21 @@ function CharacterCardRightColumn({
     return () => window.removeEventListener('resize', measure);
   }, [editMode, isReordering]);
 
-  const iconBtnSize = Math.max(18, Math.round(BASE_EDIT_BTN_H * layout.scale));
+  const baseEditBtnSize = BASE_EDIT_BTN_H * layout.scale;
+  const iconBtnSize = Math.max(19, Math.round(baseEditBtnSize * 1.2));
   const iconSize = layout.iconOnly
-    ? Math.max(11, Math.round(iconBtnSize * 0.54))
+    ? Math.max(12, Math.round(iconBtnSize * 0.54))
     : Math.max(9, Math.round(12 * layout.scale));
+  const footerPaddingTop = layout.iconOnly
+    ? Math.max(1.5, BASE_FOOTER_PT * layout.scale - Math.max(0, iconBtnSize - baseEditBtnSize))
+    : BASE_FOOTER_PT * layout.scale;
+  const footerStyle = {
+    paddingTop: `${footerPaddingTop.toFixed(1)}px`,
+    gap: `${(8 * layout.scale).toFixed(1)}px`,
+    ...(editMode && !isReordering && layout.iconOnly
+      ? { height: `${Math.round(1 + (BASE_FOOTER_PT + BASE_EDIT_BTN_H) * layout.scale)}px` }
+      : {})
+  };
 
   return (
     <div ref={columnRef} className="flex-1 min-w-0 h-full flex flex-col overflow-hidden">
@@ -226,10 +237,7 @@ function CharacterCardRightColumn({
 
       <div
         className="shrink-0 mt-auto border-t border-[#EDF3F6] flex flex-nowrap items-center justify-between"
-        style={{
-          paddingTop: `${(BASE_FOOTER_PT * layout.scale).toFixed(1)}px`,
-          gap: `${(8 * layout.scale).toFixed(1)}px`
-        }}
+        style={footerStyle}
       >
         <SmartEllipsis
           as="span"

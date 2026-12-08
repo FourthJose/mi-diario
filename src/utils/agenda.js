@@ -733,6 +733,7 @@ function buildExpandedBlockItem(sub, slotObj, slotId, blockId, alternationMeta =
     room: typeof slotObj.room === 'string' ? slotObj.room.trim() : '',
     details: typeof sub.details === 'string' ? sub.details.trim() : '',
     color: sub.color || '#0084B4',
+    notifyEnabled: Boolean(sub.notifyEnabled),
     subject: sub,
     alternation: alternationMeta
   };

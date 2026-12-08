@@ -177,11 +177,12 @@
   box-shadow: inset 0 1px 0 #FFFFFF;
 }
 
-.tw-seg-btn:hover {
+.tw-seg-btn:hover:not(.tw-seg-btn-active) {
   background: linear-gradient(to bottom, #FFFFFF 0%, #ECECEC 50%, #DFDFDF 51%, #D2D2D2 100%);
 }
 
-.tw-seg-btn-active {
+.tw-seg-btn-active,
+.tw-seg-btn-active:hover {
   background: linear-gradient(to bottom, #0072A1 0%, #058CC2 100%);
   color: #FFFFFF;
   text-shadow: 0 -1px 0 rgba(0, 0, 0, 0.35);
@@ -270,6 +271,16 @@
   margin-bottom: 0;
 }
 
+.rich-content h1,
+.ProseMirror h1 {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: #1B242B;
+  margin-top: 1.15em;
+  margin-bottom: 0.5em;
+  line-height: 1.25;
+}
+
 .rich-content h2,
 .ProseMirror h2 {
   font-size: 1.25rem;
@@ -341,9 +352,51 @@
   margin: 1.2em 0;
 }
 
+.rich-content code,
+.ProseMirror code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.86em;
+  background-color: #EEF5F9;
+  border: 1px solid #D4E4ED;
+  border-radius: 3px;
+  padding: 0.1em 0.35em;
+  color: #0B5574;
+}
+
+.rich-content pre,
+.ProseMirror pre {
+  background-color: #1F2933;
+  color: #F1F5F9;
+  border-radius: 5px;
+  padding: 0.85rem 1rem;
+  margin: 0.9em 0;
+  overflow-x: auto;
+  font-size: 0.84rem;
+  line-height: 1.55;
+}
+
+.rich-content pre code,
+.ProseMirror pre code {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+}
+
 .ProseMirror {
   outline: none;
   min-height: 210px;
+}
+
+.tw-thought-editor .ProseMirror {
+  min-height: 460px;
+}
+
+@media (min-width: 640px) {
+  .tw-thought-editor .ProseMirror {
+    min-height: 580px;
+  }
 }
 
 .ProseMirror p.is-editor-empty:first-child::before {
