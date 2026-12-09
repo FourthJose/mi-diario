@@ -112,6 +112,11 @@ function getDefaultMonth() {
   return getTodayIso().slice(0, 7);
 }
 
+function capitalizeFirst(str) {
+  const s = String(str || '');
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : '';
+}
+
 function getDynamicWeekOptions(ym, weekStartDay = 0) {
   const m = /^(\d{4})-(\d{2})$/.exec(String(ym || ''));
   if (!m) {
@@ -119,15 +124,25 @@ function getDynamicWeekOptions(ym, weekStartDay = 0) {
       { value: 1, label: 'Primera semana' },
       { value: 2, label: 'Segunda semana' },
       { value: 3, label: 'Tercera semana' },
-      { value: 4, label: 'Cuarta semana' },
-      { value: -1, label: 'Última semana' }
+      { value: 4, label: 'Cuarta semana' }
     ];
   }
   const weeks = getMonthWeeks(Number(m[1]), Number(m[2]), weekStartDay);
   return weeks.map((w) => ({
     value: w.index,
-    label: w.label
+    label: capitalizeFirst(w.label)
   }));
+}
+
+function resolveSelectableWeek(rawWeek, weekOptions, fallbackToLast = false) {
+  if (!Array.isArray(weekOptions) || weekOptions.length === 0) return 1;
+  const lastVal = weekOptions[weekOptions.length - 1].value;
+  const n = Number(rawWeek);
+  if (n === -1) return lastVal;
+  if (!Number.isFinite(n) || n < 1) {
+    return fallbackToLast ? lastVal : weekOptions[0].value;
+  }
+  return Math.min(Math.floor(n), lastVal);
 }
 
 export function SchedulePeriodModal({
@@ -151,28 +166,42 @@ export function SchedulePeriodModal({
   const [endMode, setEndMode] = useState('date');
   const [endDate, setEndDate] = useState(todayIso);
   const [endWeekMonth, setEndWeekMonth] = useState(todayMonth);
-  const [endWeekNum, setEndWeekNum] = useState(-1);
+  const [endWeekNum, setEndWeekNum] = useState(() => {
+    const opts = getDynamicWeekOptions(todayMonth, weekStartDay);
+    return opts[opts.length - 1]?.value || 1;
+  });
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!open) return;
+    const initStartMonth = initialSchedule?.startWeek?.month || todayMonth;
+    const initEndMonth = initialSchedule?.endWeek?.month || todayMonth;
+    const initStartOpts = getDynamicWeekOptions(initStartMonth, weekStartDay);
+    const initEndOpts = getDynamicWeekOptions(initEndMonth, weekStartDay);
+
     setName(initialSchedule?.name || '');
     setStartMode(initialSchedule?.startMode === 'week' ? 'week' : 'date');
     setStartDate(initialSchedule?.startDate || todayIso);
-    setStartWeekMonth(initialSchedule?.startWeek?.month || todayMonth);
-    setStartWeekNum(Number(initialSchedule?.startWeek?.week) || 1);
+    setStartWeekMonth(initStartMonth);
+    setStartWeekNum(
+      resolveSelectableWeek(initialSchedule?.startWeek?.week, initStartOpts, false)
+    );
 
     setEndMode(initialSchedule?.endMode === 'week' ? 'week' : 'date');
     setEndDate(initialSchedule?.endDate || todayIso);
-    setEndWeekMonth(initialSchedule?.endWeek?.month || todayMonth);
+    setEndWeekMonth(initEndMonth);
     setEndWeekNum(
-      initialSchedule?.endWeek?.week !== undefined ? Number(initialSchedule.endWeek.week) : -1
+      resolveSelectableWeek(
+        initialSchedule?.endWeek?.week !== undefined ? initialSchedule.endWeek.week : -1,
+        initEndOpts,
+        true
+      )
     );
     setSaving(false);
     setError('');
-  }, [open, initialSchedule, todayIso, todayMonth]);
+  }, [open, initialSchedule, todayIso, todayMonth, weekStartDay]);
 
   useEffect(() => {
     if (!open) return;
@@ -192,17 +221,30 @@ export function SchedulePeriodModal({
     [endWeekMonth, weekStartDay]
   );
 
+  const effectiveStartWeekNum = resolveSelectableWeek(startWeekNum, startWeeks, false);
+  const effectiveEndWeekNum = resolveSelectableWeek(endWeekNum, endWeeks, true);
+
   const draftSchedule = useMemo(
     () => ({
       name: name.trim() || 'Horario',
       startMode,
       startDate,
-      startWeek: { month: startWeekMonth, week: Number(startWeekNum) || 1 },
+      startWeek: { month: startWeekMonth, week: effectiveStartWeekNum },
       endMode,
       endDate,
-      endWeek: { month: endWeekMonth, week: Number(endWeekNum) || -1 }
+      endWeek: { month: endWeekMonth, week: effectiveEndWeekNum }
     }),
-    [name, startMode, startDate, startWeekMonth, startWeekNum, endMode, endDate, endWeekMonth, endWeekNum]
+    [
+      name,
+      startMode,
+      startDate,
+      startWeekMonth,
+      effectiveStartWeekNum,
+      endMode,
+      endDate,
+      endWeekMonth,
+      effectiveEndWeekNum
+    ]
   );
 
   const resolvedPreview = useMemo(
@@ -242,13 +284,13 @@ export function SchedulePeriodModal({
         startDate: startMode === 'date' ? startDate : resolvedPreview.startDate,
         startWeek:
           startMode === 'week'
-            ? { month: startWeekMonth, week: Number(startWeekNum) || 1 }
+            ? { month: startWeekMonth, week: effectiveStartWeekNum }
             : null,
         endMode,
         endDate: endMode === 'date' ? endDate : resolvedPreview.endDate,
         endWeek:
           endMode === 'week'
-            ? { month: endWeekMonth, week: Number(endWeekNum) || -1 }
+            ? { month: endWeekMonth, week: effectiveEndWeekNum }
             : null,
         variants: Array.isArray(initialSchedule?.variants) ? initialSchedule.variants : [],
         activeVariantId: initialSchedule?.activeVariantId || '',
@@ -355,12 +397,17 @@ export function SchedulePeriodModal({
                   <input
                     type="month"
                     value={startWeekMonth}
-                    onChange={(e) => setStartWeekMonth(e.target.value)}
+                    onChange={(e) => {
+                      const nextMonth = e.target.value;
+                      setStartWeekMonth(nextMonth);
+                      const nextOpts = getDynamicWeekOptions(nextMonth, weekStartDay);
+                      setStartWeekNum((prev) => resolveSelectableWeek(prev, nextOpts, false));
+                    }}
                     required
                     className="tw-input w-full px-2.5 py-1.5 text-xs font-medium"
                   />
                   <select
-                    value={startWeekNum}
+                    value={effectiveStartWeekNum}
                     onChange={(e) => setStartWeekNum(Number(e.target.value))}
                     className="tw-input w-full px-2.5 py-1.5 text-xs font-bold"
                   >
@@ -410,12 +457,23 @@ export function SchedulePeriodModal({
                   <input
                     type="month"
                     value={endWeekMonth}
-                    onChange={(e) => setEndWeekMonth(e.target.value)}
+                    onChange={(e) => {
+                      const nextMonth = e.target.value;
+                      setEndWeekMonth(nextMonth);
+                      const prevLastVal = endWeeks[endWeeks.length - 1]?.value;
+                      const wasLastWeek = effectiveEndWeekNum === prevLastVal;
+                      const nextOpts = getDynamicWeekOptions(nextMonth, weekStartDay);
+                      setEndWeekNum((prev) =>
+                        wasLastWeek
+                          ? nextOpts[nextOpts.length - 1]?.value || 1
+                          : resolveSelectableWeek(prev, nextOpts, true)
+                      );
+                    }}
                     required
                     className="tw-input w-full px-2.5 py-1.5 text-xs font-medium"
                   />
                   <select
-                    value={endWeekNum}
+                    value={effectiveEndWeekNum}
                     onChange={(e) => setEndWeekNum(Number(e.target.value))}
                     className="tw-input w-full px-2.5 py-1.5 text-xs font-bold"
                   >
@@ -424,7 +482,6 @@ export function SchedulePeriodModal({
                         {w.label}
                       </option>
                     ))}
-                    <option value={-1}>Última semana del mes</option>
                   </select>
                 </div>
               )}
