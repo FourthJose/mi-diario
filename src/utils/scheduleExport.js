@@ -1,4 +1,6 @@
-import { registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Directory, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
 import { isNativeAndroidApp } from './androidApp';
 import { isLightColor } from './constants';
 
@@ -11,6 +13,7 @@ import {
   formatMinutesTo12h,
   formatScheduleRangeLabel,
   getOrderedWeekdays,
+  getScheduleOperatingConfig,
   resolveScheduleVariant
 } from './agenda';
 
@@ -119,13 +122,16 @@ function triggerDownload(url, fileName) {
  */
 export async function exportScheduleToPng(
   schedule,
-  { weekStartDay = 0, variantId = null, weekNumber = null } = {}
+  { weekStartDay = 0, variantId = null, weekNumber = null, cycleWeek = null } = {}
 ) {
   const variantInfo = resolveScheduleVariant(schedule, variantId);
+  const opConfig = getScheduleOperatingConfig(schedule);
   const blocks = expandScheduleBlocks(schedule, {
     variantId: variantInfo.variantId || null,
     weekNumber,
-    weekStartDay
+    cycleWeek,
+    weekStartDay,
+    respectOperatingWindow: true
   });
   if (!schedule || blocks.length === 0) {
     return { exported: false, reason: 'empty' };
@@ -138,7 +144,9 @@ export async function exportScheduleToPng(
   }
   const laidOutByDay = rawByDay.map((list) => computeOverlapLayout(list));
 
-  const orderedDays = getOrderedWeekdays(weekStartDay);
+  const orderedDays = getOrderedWeekdays(weekStartDay).filter((d) =>
+    opConfig.days.includes(d.dayOfWeek)
+  );
   const activeDays = orderedDays.filter((d) => laidOutByDay[d.dayOfWeek].length > 0);
   if (activeDays.length === 0) {
     return { exported: false, reason: 'empty' };
@@ -632,17 +640,40 @@ export async function exportScheduleToPng(
     ? `horario-${slugifyFileName(schedule.name)}-${slugifyFileName(variantInfo.variantName)}.png`
     : `horario-${slugifyFileName(schedule.name)}.png`;
 
-  if (isNativeAndroidApp()) {
+  if (isNativeAndroidApp() || Capacitor.isNativePlatform()) {
     const dataUrl = canvas.toDataURL('image/png');
-    const saved = await ScheduleExport.savePng({
-      base64: dataUrl,
-      fileName
-    });
+    let saved = null;
+    try {
+      saved = await ScheduleExport.savePng({
+        base64: dataUrl,
+        fileName
+      });
+    } catch {
+      saved = null;
+    }
+
+    try {
+      const base64Data = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+      const cached = await Filesystem.writeFile({
+        path: fileName,
+        data: base64Data,
+        directory: Directory.Cache
+      });
+      await Share.share({
+        title: schedule.name || 'Horario',
+        text: `Horario: ${schedule.name || 'Mi diario'}`,
+        files: [cached.uri],
+        dialogTitle: 'Compartir horario PNG'
+      });
+    } catch {
+      // No bloquear si el usuario cancela el panel de compartir
+    }
+
     return {
       exported: true,
       fileName: saved?.fileName || fileName,
       daysCount: activeDays.length,
-      savedLocation: saved?.location || 'Galería (Pictures/Mi Diario)'
+      savedLocation: saved?.location || 'Galería y compartido'
     };
   }
 

@@ -9,7 +9,9 @@ import {
   Crown,
   Shield,
   CalendarClock,
-  Star
+  Star,
+  FileDown,
+  Loader2
 } from 'lucide-react';
 
 export default function Header({
@@ -20,9 +22,12 @@ export default function Header({
   thoughtsCount,
   editMode = false,
   canEditDiary = false,
+  exportingPdf = false,
+  pdfExportStage = '',
   userProfile = null,
   onOpenAccount,
-  onToggleEditMode
+  onToggleEditMode,
+  onExportPdf
 }) {
   const tabs = [
     { id: 'pensamientos', label: 'Mis pensamientos', icon: Star, count: thoughtsCount },
@@ -89,6 +94,27 @@ export default function Header({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 py-1 lg:py-0 shrink-0 lg:justify-self-end">
+            {userProfile?.role === 'owner' && onExportPdf && (
+              <button
+                type="button"
+                disabled={exportingPdf}
+                onClick={onExportPdf}
+                title={
+                  exportingPdf
+                    ? pdfExportStage || 'Exportando diario a PDF...'
+                    : 'Exportar todo el diario a PDF (Twitter 2010)'
+                }
+                aria-label="Exportar diario completo a PDF"
+                className="tw-btn-secondary w-8 h-8 flex items-center justify-center p-0 cursor-pointer shrink-0 disabled:opacity-60 focus:outline-none focus-visible:outline-none"
+              >
+                {exportingPdf ? (
+                  <Loader2 size={14} className="animate-spin text-[#056DA1]" />
+                ) : (
+                  <FileDown size={15} className="text-[#056DA1]" />
+                )}
+              </button>
+            )}
+
             {canEditDiary && (
               <button
                 type="button"

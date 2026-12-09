@@ -127,10 +127,16 @@ public final class ScheduleWidgetRenderer {
         );
         canvas.drawText(ellipsizedTitle, 0, ellipsizedTitle.length(), leftPad, titleY, titlePaint);
 
-        // Barrita delgada de "Horario próximo." debajo del título cuando aplica
+        // Barrita delgada debajo del título:
+        // - Horario próximo (fuera del periodo general) -> aviso de inicio próximo
+        // - En periodo general activo + periodo de descanso activo -> aviso de descanso nombrado
+        // (Fuera del periodo general nunca se muestra aviso de periodo libre)
         boolean isUpcoming = "upcoming".equals(schedule.status);
-        float upcomingBarH = isUpcoming ? 17f * pxPerDp : 0f;
-        if (isUpcoming) {
+        ScheduleWidgetStore.WidgetFreePeriod activeFreePeriod =
+                "active".equals(schedule.status) ? findActiveFreePeriod(schedule, LocalDate.now()) : null;
+        boolean showNoticeBar = isUpcoming || activeFreePeriod != null;
+        float upcomingBarH = showNoticeBar ? 17f * pxPerDp : 0f;
+        if (showNoticeBar) {
             float barTop = headerH;
             float barBottom = headerH + upcomingBarH;
 
@@ -157,21 +163,29 @@ public final class ScheduleWidgetRenderer {
             canvas.drawLine(iconX + iconSize * 0.30f, iconY, iconX + iconSize * 0.30f, iconY + 2.0f * pxPerDp, iconStroke);
             canvas.drawLine(iconX + iconSize * 0.70f, iconY, iconX + iconSize * 0.70f, iconY + 2.0f * pxPerDp, iconStroke);
 
-            long daysUntil = schedule.daysUntilStart;
-            if (daysUntil <= 0) {
-                LocalDate sDate = parseDateSafe(schedule.startDate);
-                LocalDate today = LocalDate.now();
-                if (sDate != null && sDate.isAfter(today)) {
-                    daysUntil = ChronoUnit.DAYS.between(today, sDate);
+            String boldPart;
+            String normalPart;
+            if (isUpcoming) {
+                long daysUntil = schedule.daysUntilStart;
+                if (daysUntil <= 0) {
+                    LocalDate sDate = parseDateSafe(schedule.startDate);
+                    LocalDate today = LocalDate.now();
+                    if (sDate != null && sDate.isAfter(today)) {
+                        daysUntil = ChronoUnit.DAYS.between(today, sDate);
+                    }
                 }
-            }
-            if (daysUntil < 1) daysUntil = 1;
+                if (daysUntil < 1) daysUntil = 1;
 
-            String dayMonthEs = formatDayAndMonthEs(schedule.startDate);
-            String boldPart = "Horario próximo.";
-            String normalPart = " Este horario inicia en "
-                    + daysUntil + (daysUntil == 1 ? " día" : " días")
-                    + (dayMonthEs != null ? " (" + dayMonthEs + ")" : "");
+                String dayMonthEs = formatDayAndMonthEs(schedule.startDate);
+                boldPart = "Horario próximo.";
+                normalPart = " Este horario inicia en "
+                        + daysUntil + (daysUntil == 1 ? " día" : " días")
+                        + (dayMonthEs != null ? " (" + dayMonthEs + ")" : "");
+            } else {
+                String fpName = activeFreePeriod.name != null ? activeFreePeriod.name.trim() : "Descanso";
+                boldPart = "Periodo de descanso:";
+                normalPart = " " + fpName;
+            }
 
             TextPaint upBoldPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
             upBoldPaint.setColor(0xFF7A5908);
@@ -204,23 +218,35 @@ public final class ScheduleWidgetRenderer {
         }
         float topContentY = headerH + upcomingBarH;
 
-        // Filtrar bloques de la variante elegida evaluando alternancias para la semana actual
+        // Evaluar semana alterna (A/B o vacía) y bloques de la variante elegida
+        LocalDate todayDate = LocalDate.now();
+        String currentCycleWeek = computeAlternatingCycleWeek(schedule, todayDate, weekStartDay);
+        boolean isCycleEmpty = schedule.altWeeksEnabled
+                && (("A".equals(currentCycleWeek) && schedule.altWeekAEmpty)
+                        || ("B".equals(currentCycleWeek) && schedule.altWeekBEmpty));
+
         List<ScheduleWidgetStore.WidgetBlock> sourceBlocks =
                 selectedVariant != null ? selectedVariant.blocks : schedule.blocks;
-        List<ScheduleWidgetStore.WidgetBlock> activeBlocks = filterBlocksForCurrentWeek(
-                sourceBlocks,
-                schedule.startDate,
-                schedule.endDate,
-                weekStartDay
-        );
+        List<ScheduleWidgetStore.WidgetBlock> activeBlocks = isCycleEmpty
+                ? Collections.emptyList()
+                : filterBlocksForCurrentWeek(
+                        sourceBlocks,
+                        schedule,
+                        weekStartDay,
+                        currentCycleWeek
+                );
 
-        // Agrupar bloques por día canónico (0=Lunes .. 6=Domingo)
+        // Agrupar bloques por día canónico (0=Lunes .. 6=Domingo) respetando días operativos
         List<List<ScheduleWidgetStore.WidgetBlock>> rawByDay = new ArrayList<>(7);
         for (int i = 0; i < 7; i++) {
             rawByDay.add(new ArrayList<>());
         }
         for (ScheduleWidgetStore.WidgetBlock blk : activeBlocks) {
             int d = Math.max(0, Math.min(6, blk.dayOfWeek));
+            if (schedule.operatingDays != null && !schedule.operatingDays.isEmpty()
+                    && !schedule.operatingDays.contains(d)) {
+                continue;
+            }
             rawByDay.get(d).add(blk);
         }
 
@@ -238,8 +264,11 @@ public final class ScheduleWidgetRenderer {
             emptyPaint.setColor(0xFF667788);
             emptyPaint.setTextSize(11.5f * pxPerDp);
             emptyPaint.setTextAlign(Paint.Align.CENTER);
+            String emptyMsg = isCycleEmpty
+                    ? ("Semana " + currentCycleWeek + " libre (sin clases esta semana).")
+                    : "Este horario aún no tiene bloques.";
             canvas.drawText(
-                    "Este horario aún no tiene bloques.",
+                    emptyMsg,
                     w * 0.5f,
                     topContentY + (h - topContentY) * 0.5f,
                     emptyPaint
@@ -249,15 +278,13 @@ public final class ScheduleWidgetRenderer {
             return bitmap;
         }
 
-        // Rango horario autoajustado
-        int minStart = Integer.MAX_VALUE;
-        int maxEnd = Integer.MIN_VALUE;
+        // Rango horario ajustado a la vigencia operativa y los bloques
+        int startMin = Math.max(0, schedule.operatingStartMin);
+        int endMin = Math.min(1440, Math.max(startMin + 60, schedule.operatingEndMin));
         for (ScheduleWidgetStore.WidgetBlock blk : activeBlocks) {
-            minStart = Math.min(minStart, Math.max(0, blk.startMin));
-            maxEnd = Math.max(maxEnd, Math.min(1440, Math.max(blk.startMin + 30, blk.endMin)));
+            if (blk.startMin < startMin) startMin = Math.max(0, (blk.startMin / 30) * 30);
+            if (blk.endMin > endMin) endMin = Math.min(1440, ((blk.endMin + 29) / 30) * 30);
         }
-        int startMin = Math.max(0, (minStart / 30) * 30 - 30);
-        int endMin = Math.min(1440, ((maxEnd + 29) / 30) * 30 + 30);
         if (endMin - startMin < 240) {
             int deficit = 240 - (endMin - startMin);
             int before = Math.min(startMin, (deficit / 60) * 30);
@@ -510,22 +537,65 @@ public final class ScheduleWidgetRenderer {
         return Math.max(1, (int) (diffDays / 7L) + 1);
     }
 
+    private static ScheduleWidgetStore.WidgetFreePeriod findActiveFreePeriod(
+            ScheduleWidgetStore.WidgetSchedule schedule,
+            LocalDate today
+    ) {
+        if (schedule == null || today == null || schedule.freePeriods == null || schedule.freePeriods.isEmpty()) {
+            return null;
+        }
+        String todayIso = today.toString();
+        for (ScheduleWidgetStore.WidgetFreePeriod fp : schedule.freePeriods) {
+            if (fp != null && fp.startDate != null && fp.endDate != null
+                    && todayIso.compareTo(fp.startDate) >= 0
+                    && todayIso.compareTo(fp.endDate) <= 0) {
+                return fp;
+            }
+        }
+        return null;
+    }
+
+    private static String computeAlternatingCycleWeek(
+            ScheduleWidgetStore.WidgetSchedule schedule,
+            LocalDate targetDate,
+            int weekStartDay
+    ) {
+        if (schedule == null || !schedule.altWeeksEnabled || targetDate == null) return "A";
+        LocalDate ref = parseDateSafe(schedule.altWeeksRefDate);
+        if (ref == null) ref = parseDateSafe(schedule.startDate);
+        if (ref == null) return "A";
+
+        int normStart = ((weekStartDay % 7) + 7) % 7;
+        int refDow = (ref.getDayOfWeek().getValue() + 6) % 7;
+        int targetDow = (targetDate.getDayOfWeek().getValue() + 6) % 7;
+        LocalDate refAnchor = ref.minusDays((refDow - normStart + 7) % 7);
+        LocalDate targetAnchor = targetDate.minusDays((targetDow - normStart + 7) % 7);
+        long weeksDiff = ChronoUnit.DAYS.between(refAnchor, targetAnchor) / 7L;
+        return Math.floorMod(weeksDiff, 2L) == 0 ? "A" : "B";
+    }
+
     private static List<ScheduleWidgetStore.WidgetBlock> filterBlocksForCurrentWeek(
             List<ScheduleWidgetStore.WidgetBlock> sourceBlocks,
-            String startDateIso,
-            String endDateIso,
-            int weekStartDay
+            ScheduleWidgetStore.WidgetSchedule schedule,
+            int weekStartDay,
+            String currentCycleWeek
     ) {
         if (sourceBlocks == null || sourceBlocks.isEmpty()) return Collections.emptyList();
         int currentWeek = computePeriodWeekNumber(
                 LocalDate.now(),
-                startDateIso,
-                endDateIso,
+                schedule.startDate,
+                schedule.endDate,
                 weekStartDay
         );
         List<ScheduleWidgetStore.WidgetBlock> out = new ArrayList<>();
         for (ScheduleWidgetStore.WidgetBlock blk : sourceBlocks) {
             if (blk == null) continue;
+            if (schedule.altWeeksEnabled) {
+                String wc = blk.weekCycle != null ? blk.weekCycle : "all";
+                if (!"all".equals(wc) && !wc.equals(currentCycleWeek)) {
+                    continue;
+                }
+            }
             String mode = blk.altMode != null ? blk.altMode : "";
             if (mode.isEmpty() || "overlap".equals(mode)) {
                 out.add(blk);

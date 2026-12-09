@@ -6,6 +6,8 @@ import {
   Pencil,
   Clock,
   CalendarDays,
+  CalendarX2,
+  Check,
   Layers,
   Repeat,
   Plus,
@@ -18,19 +20,28 @@ import { isLightColor } from '../utils/constants';
 import { requestAgendaNotificationPermission } from '../utils/notificationBridge';
 import {
   AGENDA_COLOR_PRESETS,
+  DEFAULT_OPERATING_DAYS,
+  DEFAULT_OPERATING_END_MIN,
+  DEFAULT_OPERATING_START_MIN,
   MAX_SCHEDULE_VARIANTS,
   ORDINAL_OPTIONS,
   WEEKDAY_LABELS_LONG,
   buildTimeOptions,
+  daysBetweenIso,
   formatAlternationSummary,
   formatEventRecurrenceSummary,
   formatEventTimeLabel,
+  formatFullDateSpanish,
   formatGroupTag,
+  formatIsoDdMmYyyy,
   formatMinutesTo12h,
   formatRoomTag,
   formatScheduleRangeLabel,
   getMonthWeeks,
   getOrderedWeekdays,
+  getScheduleAlternatingConfig,
+  getScheduleFreePeriods,
+  getScheduleOperatingConfig,
   getSchedulePeriodWeeks,
   getTodayIso,
   normalizeWeekStart,
@@ -174,6 +185,26 @@ export function SchedulePeriodModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
+  // Vigencia operativa (horas y días de operación)
+  const [operatingStartMin, setOperatingStartMin] = useState(DEFAULT_OPERATING_START_MIN);
+  const [operatingEndMin, setOperatingEndMin] = useState(DEFAULT_OPERATING_END_MIN);
+  const [operatingDays, setOperatingDays] = useState(DEFAULT_OPERATING_DAYS);
+
+  // Semanas alternas (Semana A / B)
+  const [altWeeksEnabled, setAltWeeksEnabled] = useState(false);
+  const [altRefDate, setAltRefDate] = useState(todayIso);
+  const [weekAEmpty, setWeekAEmpty] = useState(false);
+  const [weekBEmpty, setWeekBEmpty] = useState(false);
+
+  // Periodos libres nombrados (descansos / festivos)
+  const [freePeriods, setFreePeriods] = useState([]);
+  const [newFreeName, setNewFreeName] = useState('');
+  const [newFreeStart, setNewFreeStart] = useState(todayIso);
+  const [newFreeEnd, setNewFreeEnd] = useState(todayIso);
+  const [freeFormError, setFreeFormError] = useState('');
+
+  const orderedDays = useMemo(() => getOrderedWeekdays(weekStartDay), [weekStartDay]);
+
   useEffect(() => {
     if (!open) return;
     const initStartMonth = initialSchedule?.startWeek?.month || todayMonth;
@@ -199,6 +230,28 @@ export function SchedulePeriodModal({
         true
       )
     );
+
+    const opCfg = getScheduleOperatingConfig(initialSchedule);
+    setOperatingStartMin(opCfg.startMin);
+    setOperatingEndMin(opCfg.endMin);
+    setOperatingDays(opCfg.days);
+
+    const altCfg = getScheduleAlternatingConfig(initialSchedule);
+    setAltWeeksEnabled(altCfg.enabled);
+    setAltRefDate(
+      altCfg.referenceDate ||
+        (initialSchedule ? resolveScheduleRange(initialSchedule, weekStartDay).startDate : '') ||
+        todayIso
+    );
+    setWeekAEmpty(altCfg.weekAEmpty);
+    setWeekBEmpty(altCfg.weekBEmpty);
+
+    setFreePeriods(getScheduleFreePeriods(initialSchedule));
+    setNewFreeName('');
+    setNewFreeStart(initialSchedule?.startDate || todayIso);
+    setNewFreeEnd(initialSchedule?.startDate || todayIso);
+    setFreeFormError('');
+
     setSaving(false);
     setError('');
   }, [open, initialSchedule, todayIso, todayMonth, weekStartDay]);
@@ -270,6 +323,14 @@ export function SchedulePeriodModal({
       setError('La fecha de inicio no puede ser posterior a la fecha de fin.');
       return;
     }
+    if (operatingStartMin >= operatingEndMin) {
+      setError('La hora máxima de operación debe ser posterior a la hora mínima.');
+      return;
+    }
+    if (!Array.isArray(operatingDays) || operatingDays.length === 0) {
+      setError('Selecciona al menos un día de operación para el horario.');
+      return;
+    }
 
     setSaving(true);
     setError('');
@@ -292,6 +353,21 @@ export function SchedulePeriodModal({
           endMode === 'week'
             ? { month: endWeekMonth, week: effectiveEndWeekNum }
             : null,
+        operatingStartMin: Number(operatingStartMin),
+        operatingEndMin: Number(operatingEndMin),
+        operatingDays: [...operatingDays].sort((a, b) => a - b),
+        alternatingWeeks: {
+          enabled: Boolean(altWeeksEnabled),
+          referenceDate: altRefDate || resolvedPreview.startDate,
+          weekAEmpty: Boolean(altWeeksEnabled && weekAEmpty),
+          weekBEmpty: Boolean(altWeeksEnabled && weekBEmpty)
+        },
+        freePeriods: freePeriods.map((fp) => ({
+          id: fp.id,
+          name: fp.name,
+          startDate: fp.startDate,
+          endDate: fp.endDate
+        })),
         variants: Array.isArray(initialSchedule?.variants) ? initialSchedule.variants : [],
         activeVariantId: initialSchedule?.activeVariantId || '',
         subjects: Array.isArray(initialSchedule?.subjects) ? initialSchedule.subjects : [],
@@ -500,6 +576,283 @@ export function SchedulePeriodModal({
               Semanas contadas desde {WEEKDAY_LABELS_LONG[weekStartDay] || 'Lunes'}
             </p>
           </div>
+
+          {/* Vigencia operativa (horas y días) */}
+          <div className="p-3.5 rounded-[5px] border border-[#D5E2E9] bg-[#F7FAFC] space-y-3">
+            <div>
+              <p className="text-xs font-bold text-[#222222]">Vigencia operativa del horario</p>
+              <p className="text-[11px] text-[#667788] mt-0.5">
+                Define las horas visibles y qué días de la semana opera el horario.
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[10px] font-bold text-[#556677] mb-1">
+                  Hora mínima
+                </label>
+                <select
+                  value={operatingStartMin}
+                  onChange={(e) => {
+                    const nextStart = Number(e.target.value);
+                    setOperatingStartMin(nextStart);
+                    if (operatingEndMin <= nextStart) {
+                      setOperatingEndMin(Math.min(1440, nextStart + 60));
+                    }
+                  }}
+                  className="tw-input w-full px-2.5 py-1.5 text-xs font-bold bg-white"
+                >
+                  {TIME_OPTIONS.filter((o) => o.value <= 1380).map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-[#556677] mb-1">
+                  Hora máxima
+                </label>
+                <select
+                  value={operatingEndMin}
+                  onChange={(e) => setOperatingEndMin(Number(e.target.value))}
+                  className="tw-input w-full px-2.5 py-1.5 text-xs font-bold bg-white"
+                >
+                  {TIME_OPTIONS.filter((o) => o.value >= operatingStartMin + 60).map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold text-[#556677] mb-1">
+                Días de operación ({operatingDays.length})
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {orderedDays.map((d) => {
+                  const activeDay = operatingDays.includes(d.dayOfWeek);
+                  return (
+                    <button
+                      key={d.dayOfWeek}
+                      type="button"
+                      onClick={() => {
+                        setOperatingDays((prev) => {
+                          if (prev.includes(d.dayOfWeek)) {
+                            if (prev.length <= 1) return prev;
+                            return prev.filter((x) => x !== d.dayOfWeek);
+                          }
+                          return [...prev, d.dayOfWeek].sort((a, b) => a - b);
+                        });
+                      }}
+                      className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-bold transition-colors cursor-pointer ${
+                        activeDay
+                          ? 'bg-[#0084B4] text-white border-[#056DA1]'
+                          : 'tw-btn-secondary opacity-75'
+                      }`}
+                    >
+                      {d.longLabel.slice(0, 3)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Semanas alternas (Semana A / Semana B) */}
+          <div className="p-3.5 rounded-[5px] border border-[#D5E2E9] bg-[#F7FAFC] space-y-2.5">
+            <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={altWeeksEnabled}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setAltWeeksEnabled(next);
+                  if (next && !altRefDate) {
+                    setAltRefDate(resolvedPreview.startDate || startDate || todayIso);
+                  }
+                }}
+                className="w-4 h-4 accent-[#0084B4] rounded cursor-pointer"
+              />
+              <span className="text-xs font-bold text-[#222222]">
+                Activar ciclo de semanas alternas (Semana A / Semana B)
+              </span>
+            </label>
+
+            {altWeeksEnabled && (
+              <div className="pt-1 border-t border-[#E2ECF2] space-y-2.5">
+                <div>
+                  <label className="block text-[10px] font-bold text-[#556677] mb-1">
+                    Fecha de referencia (pertenece a Semana A)
+                  </label>
+                  <input
+                    type="date"
+                    value={altRefDate}
+                    onChange={(e) => setAltRefDate(e.target.value)}
+                    className="tw-input w-full sm:w-56 px-2.5 py-1.5 text-xs font-medium bg-white"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-3">
+                  <label className="inline-flex items-center gap-1.5 text-xs font-bold text-[#334455] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={weekAEmpty}
+                      onChange={(e) => setWeekAEmpty(e.target.checked)}
+                      className="w-3.5 h-3.5 accent-[#0084B4] cursor-pointer"
+                    />
+                    <span>Semana A vacía (sin clases)</span>
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 text-xs font-bold text-[#334455] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={weekBEmpty}
+                      onChange={(e) => setWeekBEmpty(e.target.checked)}
+                      className="w-3.5 h-3.5 accent-[#0084B4] cursor-pointer"
+                    />
+                    <span>Semana B vacía (sin clases)</span>
+                  </label>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Periodos libres / días de descanso */}
+          <div className="p-3.5 rounded-[5px] border border-[#D5E2E9] bg-[#F7FAFC] space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold text-[#222222]">
+                  Días libres y periodos de descanso ({freePeriods.length})
+                </p>
+                <p className="text-[11px] text-[#667788]">
+                  Durante estas fechas no habrá clases ni notificaciones de asignaturas.
+                </p>
+              </div>
+            </div>
+
+            {freePeriods.length > 0 && (
+              <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                {freePeriods.map((fp) => (
+                  <div
+                    key={fp.id}
+                    className="px-2.5 py-2 rounded-[4px] border border-[#E5CE82] bg-[#FFFDF4] flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[#5C4305] truncate">{fp.name}</p>
+                      <p className="text-[11px] text-[#7A5908]">
+                        {fp.startDate === fp.endDate
+                          ? formatIsoDdMmYyyy(fp.startDate)
+                          : `${formatIsoDdMmYyyy(fp.startDate)} al ${formatIsoDdMmYyyy(fp.endDate)}`}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setFreePeriods((prev) => prev.filter((item) => item.id !== fp.id))
+                      }
+                      className="p-1 rounded-[3px] border border-[#E0B4B4] bg-[#FDF2F2] text-[#9F3A38] hover:bg-[#FBE4E4] cursor-pointer shrink-0"
+                      title="Quitar periodo libre"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="p-2.5 rounded-[4px] border border-[#D5E2E9] bg-white space-y-2">
+              {freeFormError && (
+                <p className="text-[11px] font-bold text-[#9F3A38]">{freeFormError}</p>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                <div className="sm:col-span-5">
+                  <label className="block text-[10px] font-bold text-[#556677] mb-0.5">
+                    Nombre / motivo
+                  </label>
+                  <input
+                    type="text"
+                    value={newFreeName}
+                    onChange={(e) => {
+                      setNewFreeName(e.target.value);
+                      setFreeFormError('');
+                    }}
+                    placeholder="Ej. Semana Santa, Festivo..."
+                    className="tw-input w-full px-2 py-1.5 text-xs bg-white"
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <label className="block text-[10px] font-bold text-[#556677] mb-0.5">
+                    Desde
+                  </label>
+                  <input
+                    type="date"
+                    value={newFreeStart}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNewFreeStart(val);
+                      if (newFreeEnd < val) setNewFreeEnd(val);
+                      setFreeFormError('');
+                    }}
+                    className="tw-input w-full px-2 py-1.5 text-xs bg-white"
+                  />
+                </div>
+                <div className="sm:col-span-4">
+                  <label className="block text-[10px] font-bold text-[#556677] mb-0.5">
+                    Hasta
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="date"
+                      value={newFreeEnd}
+                      onChange={(e) => {
+                        setNewFreeEnd(e.target.value);
+                        setFreeFormError('');
+                      }}
+                      className="tw-input flex-1 min-w-0 px-2 py-1.5 text-xs bg-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cleanName = newFreeName.trim();
+                        if (!cleanName) {
+                          setFreeFormError('Escribe un nombre para el descanso.');
+                          return;
+                        }
+                        if (!parseIsoDate(newFreeStart) || !parseIsoDate(newFreeEnd)) {
+                          setFreeFormError('Elige fechas válidas.');
+                          return;
+                        }
+                        if (newFreeStart > newFreeEnd) {
+                          setFreeFormError('La fecha final debe ser igual o posterior.');
+                          return;
+                        }
+                        const created = {
+                          id: `fp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+                          name: cleanName,
+                          startDate: newFreeStart,
+                          endDate: newFreeEnd
+                        };
+                        setFreePeriods((prev) =>
+                          [...prev, created].sort(
+                            (a, b) =>
+                              a.startDate.localeCompare(b.startDate) ||
+                              a.endDate.localeCompare(b.endDate)
+                          )
+                        );
+                        setNewFreeName('');
+                        setFreeFormError('');
+                      }}
+                      className="tw-btn-secondary px-2.5 py-1.5 text-xs font-bold shrink-0 cursor-pointer"
+                      title="Agregar periodo de descanso"
+                    >
+                      + Añadir
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
         </form>
 
         <div className="tw-modal-footer px-5 py-3 flex items-center justify-between gap-2 shrink-0">
@@ -536,6 +889,102 @@ export function SchedulePeriodModal({
               <span>{saving ? 'Guardando...' : 'Guardar periodo'}</span>
             </button>
           </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function ScheduleFreePeriodsModal({ open, schedule, onClose }) {
+  useEffect(() => {
+    if (!open) return;
+    const handleKey = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [open, onClose]);
+
+  if (!open || !schedule) return null;
+  const freePeriods = getScheduleFreePeriods(schedule);
+  const todayIso = getTodayIso();
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-3 sm:p-5">
+      <div className="tw-modal max-w-md w-full max-h-[85vh] flex flex-col overflow-hidden">
+        <div className="tw-modal-header px-5 py-3.5 flex items-center justify-between shrink-0">
+          <div>
+            <h2 className="tw-emboss text-[15px] font-bold text-[#222222] flex items-center gap-1.5">
+              <CalendarX2 size={16} className="text-[#B07D12]" />
+              <span>Días libres y descansos</span>
+            </h2>
+            <p className="text-[11px] text-[#667788] mt-0.5">{schedule.name}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-[4px] border border-transparent text-[#666666] hover:text-[#222222] hover:border-[#B6C9D4] hover:bg-white/70 cursor-pointer"
+            aria-label="Cerrar"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-4 bg-white space-y-2.5">
+          {freePeriods.length === 0 ? (
+            <div className="p-6 text-center rounded-[5px] border border-[#DCE7EE] bg-[#F7FAFC]">
+              <p className="text-xs font-bold text-[#445566]">
+                No hay periodos libres configurados para este horario.
+              </p>
+            </div>
+          ) : (
+            freePeriods.map((fp) => {
+              const isCurrent = todayIso >= fp.startDate && todayIso <= fp.endDate;
+              const isFuture = todayIso < fp.startDate;
+              const spanDays = Math.max(1, daysBetweenIso(fp.startDate, fp.endDate) + 1);
+              return (
+                <div
+                  key={fp.id}
+                  className={`p-3 rounded-[5px] border space-y-1 ${
+                    isCurrent
+                      ? 'border-[#E5CE82] bg-[#FFF8DF]'
+                      : 'border-[#D5E2E9] bg-[#F9FCFE]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-[#222222] truncate">{fp.name}</p>
+                    <span
+                      className={`px-2 py-0.5 rounded-[3px] text-[10px] font-bold border shrink-0 ${
+                        isCurrent
+                          ? 'bg-[#FFEBA8] border-[#DFC163] text-[#6E4F06]'
+                          : isFuture
+                          ? 'bg-[#E7F6FD] border-[#9ACCE3] text-[#05638F]'
+                          : 'bg-[#EEF3F6] border-[#CBD6DD] text-[#667788]'
+                      }`}
+                    >
+                      {isCurrent ? 'En curso' : isFuture ? 'Próximo' : 'Finalizado'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#556677]">
+                    {fp.startDate === fp.endDate
+                      ? formatFullDateSpanish(fp.startDate)
+                      : `Del ${formatFullDateSpanish(fp.startDate)} al ${formatFullDateSpanish(fp.endDate)}`}{' '}
+                    · {spanDays} {spanDays === 1 ? 'día' : 'días'}
+                  </p>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <div className="tw-modal-footer px-5 py-3 flex justify-end shrink-0">
+          <button
+            type="button"
+            onClick={onClose}
+            className="tw-btn-secondary px-4 py-1.5 text-xs font-bold cursor-pointer"
+          >
+            Cerrar
+          </button>
         </div>
       </div>
     </div>
@@ -736,11 +1185,18 @@ function cloneSideData(src = {}, fallbackDay = 0, fallbackStart = 480) {
   };
 }
 
-function createNewSlot(dayOfWeek = 0, startMin = 480, room = '', suffix = '') {
+function createNewSlot(
+  dayOfWeek = 0,
+  startMin = 480,
+  room = '',
+  suffix = '',
+  weekCycle = 'all'
+) {
   const primary = cloneSideData({ dayOfWeek, startMin, endMin: Math.min(1440, (Number(startMin) || 480) + 60), room });
   return {
     id: `slt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}${suffix}`,
     ...primary,
+    weekCycle: weekCycle === 'A' || weekCycle === 'B' ? weekCycle : 'all',
     alternationEnabled: false,
     alternationMode: 'interleaved',
     secondary: { ...primary },
@@ -758,13 +1214,21 @@ export function ScheduleBlockModal({
   schedule = null,
   scheduleName = '',
   variantName = '',
+  activeCycleWeek = null,
   weekStartDay = 0,
   onSave,
   onDelete,
   onClose
 }) {
   const isEditingSubject = Boolean(initialSubject);
-  const orderedDays = useMemo(() => getOrderedWeekdays(weekStartDay), [weekStartDay]);
+  const altCycleEnabled = Boolean(schedule?.alternatingWeeks?.enabled);
+  const opDays = useMemo(() => getScheduleOperatingConfig(schedule).days, [schedule]);
+  const orderedDays = useMemo(() => {
+    const all = getOrderedWeekdays(weekStartDay);
+    const inOp = all.filter((d) => opDays.includes(d.dayOfWeek));
+    const outOp = all.filter((d) => !opDays.includes(d.dayOfWeek));
+    return [...inOp, ...outOp];
+  }, [weekStartDay, opDays]);
   const periodWeeks = useMemo(
     () => getSchedulePeriodWeeks(schedule, weekStartDay),
     [schedule, weekStartDay]
@@ -792,6 +1256,7 @@ export function ScheduleBlockModal({
       return {
         id: String(sl.id || `slt-${idx}`),
         ...primary,
+        weekCycle: sl?.weekCycle === 'A' || sl?.weekCycle === 'B' ? sl.weekCycle : 'all',
         alternationEnabled: hasAlt,
         alternationMode: sl?.alternation?.mode || 'interleaved',
         secondary,
@@ -811,11 +1276,19 @@ export function ScheduleBlockModal({
       const clonedSlots =
         Array.isArray(initialSubject.slots) && initialSubject.slots.length > 0
           ? initialSubject.slots.map(mapSlotToState)
-          : [createNewSlot(defaultDayOfWeek, defaultStartMin, '')];
+          : [createNewSlot(defaultDayOfWeek, defaultStartMin, '', '', activeCycleWeek || 'all')];
       setSlots(clonedSlots);
       setHighlightSlotId(focusedSlotId || clonedSlots[0]?.id || null);
     } else {
-      const initialSlot = createNewSlot(defaultDayOfWeek, defaultStartMin, '');
+      const initialSlot = createNewSlot(
+        defaultDayOfWeek,
+        defaultStartMin,
+        '',
+        '',
+        altCycleEnabled && (activeCycleWeek === 'A' || activeCycleWeek === 'B')
+          ? activeCycleWeek
+          : 'all'
+      );
       setSelectedExistingId('');
       setTitle('');
       setGroup('');
@@ -827,7 +1300,7 @@ export function ScheduleBlockModal({
     }
     setSaving(false);
     setError('');
-  }, [open, initialSubject, focusedSlotId, defaultDayOfWeek, defaultStartMin]);
+  }, [open, initialSubject, focusedSlotId, defaultDayOfWeek, defaultStartMin, altCycleEnabled, activeCycleWeek]);
 
   useEffect(() => {
     if (!open) return;
@@ -863,6 +1336,7 @@ export function ScheduleBlockModal({
       return {
         id: String(sl.id || `slt-${idx}`),
         ...primary,
+        weekCycle: sl?.weekCycle === 'A' || sl?.weekCycle === 'B' ? sl.weekCycle : 'all',
         alternationEnabled: hasAlt,
         alternationMode: sl?.alternation?.mode || 'interleaved',
         secondary: hasAlt ? cloneSideData(sl.alternation.secondary, primary.dayOfWeek, primary.startMin) : { ...primary },
@@ -870,7 +1344,15 @@ export function ScheduleBlockModal({
       };
     });
     const lastRoom = cloned[cloned.length - 1]?.room || '';
-    const appendedSlot = createNewSlot(defaultDayOfWeek, defaultStartMin, lastRoom, '-new');
+    const appendedSlot = createNewSlot(
+      defaultDayOfWeek,
+      defaultStartMin,
+      lastRoom,
+      '-new',
+      altCycleEnabled && (activeCycleWeek === 'A' || activeCycleWeek === 'B')
+        ? activeCycleWeek
+        : 'all'
+    );
     setTitle(found.title || '');
     setGroup(found.group || '');
     setDetails(found.details || '');
@@ -899,6 +1381,10 @@ export function ScheduleBlockModal({
     const created = {
       id: `slt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}-${slots.length}`,
       ...primary,
+      weekCycle:
+        altCycleEnabled && (activeCycleWeek === 'A' || activeCycleWeek === 'B')
+          ? activeCycleWeek
+          : 'all',
       alternationEnabled: false,
       alternationMode: 'interleaved',
       secondary: { ...primary },
@@ -1012,7 +1498,8 @@ export function ScheduleBlockModal({
             dayOfWeek: Number(sl.dayOfWeek),
             startMin: Number(sl.startMin),
             endMin: Number(sl.endMin),
-            room: String(sl.room || '').trim()
+            room: String(sl.room || '').trim(),
+            weekCycle: sl.weekCycle === 'A' || sl.weekCycle === 'B' ? sl.weekCycle : 'all'
           };
           if (sl.alternationEnabled) {
             base.alternation = {
@@ -1272,7 +1759,33 @@ export function ScheduleBlockModal({
                         Franja #{idx + 1}
                       </span>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {altCycleEnabled && (
+                          <div className="tw-segmented">
+                            {[
+                              { id: 'all', label: 'Ambas' },
+                              { id: 'A', label: 'Sem A' },
+                              { id: 'B', label: 'Sem B' }
+                            ].map((opt, cIdx) => {
+                              const activeC = (sl.weekCycle || 'all') === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() =>
+                                    handleUpdateSlot(sl.id, { weekCycle: opt.id })
+                                  }
+                                  className={`px-2 py-0.5 text-[10px] font-bold cursor-pointer ${
+                                    cIdx > 0 ? 'border-l border-[#B8C4CC]' : ''
+                                  } ${activeC ? 'tw-seg-btn-active' : 'tw-seg-btn'}`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+
                         <button
                           type="button"
                           onClick={() =>

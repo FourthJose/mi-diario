@@ -24,6 +24,13 @@ public final class ScheduleWidgetStore {
 
     private ScheduleWidgetStore() {}
 
+    public static final class WidgetFreePeriod {
+        public String id;
+        public String name;
+        public String startDate;
+        public String endDate;
+    }
+
     public static final class WidgetBlock {
         public int dayOfWeek;
         public int startMin;
@@ -33,6 +40,7 @@ public final class ScheduleWidgetStore {
         public String room;
         public String group;
         public String color;
+        public String weekCycle = "all";
         public String altMode = "";
         public String altSide = "";
         public List<Integer> altWeeks = new ArrayList<>();
@@ -52,6 +60,14 @@ public final class ScheduleWidgetStore {
         public String endDate;
         public String status;
         public long daysUntilStart;
+        public int operatingStartMin = 360;
+        public int operatingEndMin = 1080;
+        public List<Integer> operatingDays = new ArrayList<>();
+        public List<WidgetFreePeriod> freePeriods = new ArrayList<>();
+        public boolean altWeeksEnabled = false;
+        public String altWeeksRefDate = "";
+        public boolean altWeekAEmpty = false;
+        public boolean altWeekBEmpty = false;
         public String activeVariantId = "";
         public List<WidgetVariant> variants = new ArrayList<>();
         public List<WidgetBlock> blocks = new ArrayList<>();
@@ -157,6 +173,8 @@ public final class ScheduleWidgetStore {
         blk.room = bObj.optString("room", "");
         blk.group = bObj.optString("group", "");
         blk.color = bObj.optString("color", "#0084B4");
+        String wc = bObj.optString("weekCycle", "all");
+        blk.weekCycle = ("A".equals(wc) || "B".equals(wc)) ? wc : "all";
         blk.altMode = bObj.optString("altMode", "");
         blk.altSide = bObj.optString("altSide", "");
         JSONArray weeksArr = bObj.optJSONArray("altWeeks");
@@ -219,6 +237,57 @@ public final class ScheduleWidgetStore {
                     sch.endDate = sObj.optString("endDate", "");
                     sch.status = sObj.optString("status", "past");
                     sch.daysUntilStart = sObj.optLong("daysUntilStart", 0);
+                    sch.operatingStartMin = Math.max(0, Math.min(1380, sObj.optInt("operatingStartMin", 360)));
+                    sch.operatingEndMin = Math.max(
+                            sch.operatingStartMin + 60,
+                            Math.min(1440, sObj.optInt("operatingEndMin", 1080))
+                    );
+
+                    JSONArray opDaysArr = sObj.optJSONArray("operatingDays");
+                    if (opDaysArr != null) {
+                        for (int dIdx = 0; dIdx < opDaysArr.length(); dIdx++) {
+                            int dVal = opDaysArr.optInt(dIdx, -1);
+                            if (dVal >= 0 && dVal <= 6 && !sch.operatingDays.contains(dVal)) {
+                                sch.operatingDays.add(dVal);
+                            }
+                        }
+                    }
+                    if (sch.operatingDays.isEmpty()) {
+                        for (int dVal = 0; dVal <= 4; dVal++) {
+                            sch.operatingDays.add(dVal);
+                        }
+                    }
+
+                    JSONArray fpArr = sObj.optJSONArray("freePeriods");
+                    if (fpArr != null) {
+                        for (int fpIdx = 0; fpIdx < fpArr.length(); fpIdx++) {
+                            JSONObject fpObj = fpArr.optJSONObject(fpIdx);
+                            if (fpObj == null) continue;
+                            String fpStart = fpObj.optString("startDate", "").trim();
+                            String fpEnd = fpObj.optString("endDate", "").trim();
+                            if (fpStart.length() != 10 || fpEnd.length() != 10) continue;
+                            WidgetFreePeriod fp = new WidgetFreePeriod();
+                            fp.id = fpObj.optString("id", "fp-" + fpIdx);
+                            fp.name = fpObj.optString("name", "Periodo libre");
+                            if (fpStart.compareTo(fpEnd) <= 0) {
+                                fp.startDate = fpStart;
+                                fp.endDate = fpEnd;
+                            } else {
+                                fp.startDate = fpEnd;
+                                fp.endDate = fpStart;
+                            }
+                            sch.freePeriods.add(fp);
+                        }
+                    }
+
+                    JSONObject altWObj = sObj.optJSONObject("alternatingWeeks");
+                    if (altWObj != null) {
+                        sch.altWeeksEnabled = altWObj.optBoolean("enabled", false);
+                        sch.altWeeksRefDate = altWObj.optString("referenceDate", "");
+                        sch.altWeekAEmpty = altWObj.optBoolean("weekAEmpty", false);
+                        sch.altWeekBEmpty = altWObj.optBoolean("weekBEmpty", false);
+                    }
+
                     sch.activeVariantId = sObj.optString("activeVariantId", "");
 
                     JSONArray blkArr = sObj.optJSONArray("blocks");

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import AgendaCalendarView from './AgendaCalendarView';
 import AgendaScheduleView from './AgendaScheduleView';
 import AgendaDayDetailView from './AgendaDayDetailView';
@@ -11,6 +11,7 @@ import {
 } from './AgendaModals';
 import {
   MAX_SCHEDULE_VARIANTS,
+  getScheduleAlternatingConfig,
   getScheduleSubjects,
   getTodayIso,
   hasScheduleVariants,
@@ -65,10 +66,17 @@ export default function AgendaView({
     sourceVariantId: ''
   });
   const [selectedVariantBySchedule, setSelectedVariantBySchedule] = useState({});
+  const [optimisticSchedules, setOptimisticSchedules] = useState(null);
+  const moveDebounceRef = useRef(null);
+  const pendingMoveRef = useRef(null);
+  const schedulesRef = useRef(schedules);
+  schedulesRef.current = schedules;
+
   const [blockModal, setBlockModal] = useState({
     open: false,
     schedule: null,
     variantId: '',
+    activeCycleWeek: null,
     subject: null,
     focusedSlotId: null,
     defaultDayOfWeek: 0,
@@ -80,6 +88,64 @@ export default function AgendaView({
     defaultDate: getTodayIso()
   });
   const [detailItem, setDetailItem] = useState(null);
+
+  const displayedSchedules = optimisticSchedules || schedules;
+
+  const serializeSchedulesForDiff = (list = []) =>
+    JSON.stringify(
+      (Array.isArray(list) ? list : []).map((s) => {
+        if (!s || typeof s !== 'object') return s;
+        const { updatedAt: _u, ...rest } = s;
+        return rest;
+      })
+    );
+
+  const flushPendingMove = async () => {
+    if (moveDebounceRef.current) {
+      window.clearTimeout(moveDebounceRef.current);
+      moveDebounceRef.current = null;
+    }
+    const pending = pendingMoveRef.current;
+    pendingMoveRef.current = null;
+    if (!pending) return;
+    if (
+      serializeSchedulesForDiff(pending) ===
+      serializeSchedulesForDiff(schedulesRef.current)
+    ) {
+      setOptimisticSchedules(null);
+      return;
+    }
+    try {
+      await onSaveSchedules(pending, 'Horario actualizado');
+    } finally {
+      setOptimisticSchedules(null);
+    }
+  };
+
+  useEffect(() => {
+    if (!pendingMoveRef.current) {
+      setOptimisticSchedules(null);
+    }
+  }, [schedules]);
+
+  useEffect(() => {
+    return () => {
+      if (moveDebounceRef.current) {
+        window.clearTimeout(moveDebounceRef.current);
+        moveDebounceRef.current = null;
+      }
+      const pending = pendingMoveRef.current;
+      pendingMoveRef.current = null;
+      if (
+        pending &&
+        serializeSchedulesForDiff(pending) !==
+          serializeSchedulesForDiff(schedulesRef.current)
+      ) {
+        onSaveSchedules?.(pending, 'Horario actualizado');
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (!editMode) {
@@ -95,6 +161,7 @@ export default function AgendaView({
         open: false,
         schedule: null,
         variantId: '',
+        activeCycleWeek: null,
         subject: null,
         focusedSlotId: null,
         defaultDayOfWeek: 0,
@@ -105,6 +172,7 @@ export default function AgendaView({
   }, [editMode]);
 
   const handleSavePeriod = async (nextSchedule) => {
+    await flushPendingMove();
     const exists = schedules.some((s) => s.id === nextSchedule.id);
     const nextSchedules = exists
       ? schedules.map((s) => (s.id === nextSchedule.id ? nextSchedule : s))
@@ -117,9 +185,159 @@ export default function AgendaView({
   };
 
   const handleDeletePeriod = async (targetSchedule) => {
+    await flushPendingMove();
     const nextSchedules = schedules.filter((s) => s.id !== targetSchedule.id);
     await onSaveSchedules(nextSchedules, 'Periodo de horario eliminado');
     setPeriodModal({ open: false, schedule: null });
+  };
+
+  const handleMoveScheduleBlock = (targetSchedule, movePayload) => {
+    if (!editMode || !targetSchedule || !movePayload?.block) return;
+    const { block, variantId = '', dayOfWeek, startMin, endMin } = movePayload;
+    const baseList = pendingMoveRef.current || optimisticSchedules || schedules;
+    const curSchedule = baseList.find((s) => s.id === targetSchedule.id) || targetSchedule;
+    const targetSubjectId = block.subjectId || block.subject?.id;
+    const targetSlotId = block.slotId || block.id;
+    const isSecondaryAlt = block.alternation?.side === 'B';
+
+    const nextDay = Math.max(0, Math.min(6, Number(dayOfWeek) || 0));
+    const nextStart = Math.max(0, Math.min(1410, Number(startMin) || 0));
+    const nextEnd = Math.max(nextStart + 30, Math.min(1440, Number(endMin) || nextStart + 60));
+
+    if (
+      nextDay === Number(block.dayOfWeek) &&
+      nextStart === Number(block.startMin) &&
+      nextEnd === Number(block.endMin)
+    ) {
+      return;
+    }
+
+    const patchSubjects = (list = []) =>
+      (Array.isArray(list) ? list : []).map((sub) => {
+        if (sub.id !== targetSubjectId) return sub;
+        return {
+          ...sub,
+          slots: (Array.isArray(sub.slots) ? sub.slots : []).map((sl) => {
+            if (sl.id !== targetSlotId) return sl;
+            if (isSecondaryAlt && sl.alternation?.secondary) {
+              return {
+                ...sl,
+                alternation: {
+                  ...sl.alternation,
+                  secondary: {
+                    ...sl.alternation.secondary,
+                    dayOfWeek: nextDay,
+                    startMin: nextStart,
+                    endMin: nextEnd
+                  }
+                }
+              };
+            }
+            return {
+              ...sl,
+              dayOfWeek: nextDay,
+              startMin: nextStart,
+              endMin: nextEnd
+            };
+          })
+        };
+      });
+
+    const nowIso = new Date().toISOString();
+    let updatedSchedule;
+    if (hasScheduleVariants(curSchedule)) {
+      const resolvedVarId =
+        variantId || curSchedule.activeVariantId || curSchedule.variants[0]?.id;
+      const nextVariants = curSchedule.variants.map((v) =>
+        v.id === resolvedVarId ? { ...v, subjects: patchSubjects(v.subjects) } : v
+      );
+      const activeVar =
+        nextVariants.find((v) => v.id === curSchedule.activeVariantId) || nextVariants[0];
+      updatedSchedule = {
+        ...curSchedule,
+        variants: nextVariants,
+        subjects: activeVar?.subjects || [],
+        updatedAt: nowIso
+      };
+    } else {
+      updatedSchedule = {
+        ...curSchedule,
+        subjects: patchSubjects(curSchedule.subjects),
+        updatedAt: nowIso
+      };
+    }
+
+    const nextSchedules = baseList.map((s) =>
+      s.id === updatedSchedule.id ? updatedSchedule : s
+    );
+
+    if (
+      serializeSchedulesForDiff(nextSchedules) ===
+      serializeSchedulesForDiff(schedulesRef.current)
+    ) {
+      if (moveDebounceRef.current) {
+        window.clearTimeout(moveDebounceRef.current);
+        moveDebounceRef.current = null;
+      }
+      pendingMoveRef.current = null;
+      setOptimisticSchedules(null);
+      return;
+    }
+
+    setOptimisticSchedules(nextSchedules);
+    pendingMoveRef.current = nextSchedules;
+
+    if (moveDebounceRef.current) {
+      window.clearTimeout(moveDebounceRef.current);
+    }
+    moveDebounceRef.current = window.setTimeout(async () => {
+      moveDebounceRef.current = null;
+      const snapshotToSave = pendingMoveRef.current;
+      pendingMoveRef.current = null;
+      if (!snapshotToSave) return;
+      if (
+        serializeSchedulesForDiff(snapshotToSave) ===
+        serializeSchedulesForDiff(schedulesRef.current)
+      ) {
+        setOptimisticSchedules(null);
+        return;
+      }
+      try {
+        await onSaveSchedules(snapshotToSave, 'Bloque movido en el horario');
+      } finally {
+        setOptimisticSchedules(null);
+      }
+    }, 450);
+  };
+
+  const handleToggleAlternatingWeekEmpty = async (targetSchedule, cycleWeek) => {
+    if (!editMode || !targetSchedule || (cycleWeek !== 'A' && cycleWeek !== 'B')) return;
+    await flushPendingMove();
+    const baseList = schedulesRef.current;
+    const curSch = baseList.find((s) => s.id === targetSchedule.id) || targetSchedule;
+    const altCfg = getScheduleAlternatingConfig(curSch);
+    if (!altCfg.enabled) return;
+
+    const fieldKey = cycleWeek === 'A' ? 'weekAEmpty' : 'weekBEmpty';
+    const nextEmptyVal = !altCfg[fieldKey];
+    const nowIso = new Date().toISOString();
+    const updatedSchedule = {
+      ...curSch,
+      alternatingWeeks: {
+        ...altCfg,
+        [fieldKey]: nextEmptyVal
+      },
+      updatedAt: nowIso
+    };
+    const nextSchedules = baseList.map((s) =>
+      s.id === updatedSchedule.id ? updatedSchedule : s
+    );
+    await onSaveSchedules(
+      nextSchedules,
+      nextEmptyVal
+        ? `Semana ${cycleWeek} marcada como vacía (sin clases)`
+        : `Semana ${cycleWeek} reactivada`
+    );
   };
 
   const handleSaveSubject = async (subjectPayload) => {
@@ -510,7 +728,7 @@ export default function AgendaView({
     <>
       {viewMode === 'calendar' && (
         <AgendaCalendarView
-          schedules={schedules}
+          schedules={displayedSchedules}
           agendaEvents={agendaEvents}
           dailyThoughts={dailyThoughts}
           editMode={editMode}
@@ -528,7 +746,7 @@ export default function AgendaView({
 
       {viewMode === 'schedule' && (
         <AgendaScheduleView
-          schedules={schedules}
+          schedules={displayedSchedules}
           agendaEvents={agendaEvents}
           editMode={editMode}
           weekStartDay={weekStartDay}
@@ -538,8 +756,14 @@ export default function AgendaView({
           }
           onOpenCalendarMode={() => setViewMode('calendar')}
           onShowToast={onShowToast}
-          onAddSchedulePeriod={() => setPeriodModal({ open: true, schedule: null })}
-          onEditSchedulePeriod={(sch) => setPeriodModal({ open: true, schedule: sch })}
+          onAddSchedulePeriod={() => {
+            flushPendingMove();
+            setPeriodModal({ open: true, schedule: null });
+          }}
+          onEditSchedulePeriod={(sch) => {
+            flushPendingMove();
+            setPeriodModal({ open: true, schedule: sch });
+          }}
           onDeleteSchedulePeriod={handleDeletePeriod}
           onAddVariant={(sch, currentVariantId) =>
             setVariantModal({
@@ -562,18 +786,23 @@ export default function AgendaView({
           onDeleteVariant={handleDeleteVariant}
           onSetDefaultVariant={handleSetDefaultVariant}
           onReorderVariants={handleReorderVariants}
-          onAddBlock={(sch, dayOfWeek, startMin, variantId = '') =>
+          onMoveBlock={handleMoveScheduleBlock}
+          onToggleAlternatingWeekEmpty={handleToggleAlternatingWeekEmpty}
+          onAddBlock={(sch, dayOfWeek, startMin, variantId = '', activeCycleWeek = null) => {
+            flushPendingMove();
             setBlockModal({
               open: true,
               schedule: sch,
               variantId,
+              activeCycleWeek,
               subject: null,
               focusedSlotId: null,
               defaultDayOfWeek: dayOfWeek,
               defaultStartMin: startMin
-            })
-          }
-          onEditBlock={(sch, blk, variantId = '') => {
+            });
+          }}
+          onEditBlock={(sch, blk, variantId = '', activeCycleWeek = null) => {
+            flushPendingMove();
             const subjectsPool = getScheduleSubjects(sch, variantId);
             const matchedSubject =
               subjectsPool.find((s) => s.id === blk.subjectId) ||
@@ -597,6 +826,7 @@ export default function AgendaView({
               open: true,
               schedule: sch,
               variantId,
+              activeCycleWeek,
               subject: matchedSubject,
               focusedSlotId: blk.slotId || blk.id,
               defaultDayOfWeek: blk.dayOfWeek,
@@ -616,7 +846,7 @@ export default function AgendaView({
       {viewMode === 'day' && (
         <AgendaDayDetailView
           selectedDate={selectedDate}
-          schedules={schedules}
+          schedules={displayedSchedules}
           agendaEvents={agendaEvents}
           dailyThoughts={dailyThoughts}
           editMode={editMode}
@@ -669,6 +899,7 @@ export default function AgendaView({
         defaultStartMin={blockModal.defaultStartMin}
         schedule={blockModal.schedule}
         scheduleName={blockModal.schedule?.name || ''}
+        activeCycleWeek={blockModal.activeCycleWeek}
         variantName={
           hasScheduleVariants(blockModal.schedule)
             ? resolveScheduleVariant(blockModal.schedule, blockModal.variantId).variantName
@@ -682,6 +913,7 @@ export default function AgendaView({
             open: false,
             schedule: null,
             variantId: '',
+            activeCycleWeek: null,
             subject: null,
             focusedSlotId: null,
             defaultDayOfWeek: 0,

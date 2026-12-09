@@ -382,7 +382,9 @@ function normalizeSubjectsList(rawSubjects, legacyBlocks) {
             dayOfWeek: Math.max(0, Math.min(6, Number(slot?.dayOfWeek) || 0)),
             startMin,
             endMin,
-            room: typeof slot?.room === 'string' ? slot.room.trim() : ''
+            room: typeof slot?.room === 'string' ? slot.room.trim() : '',
+            weekCycle:
+              slot?.weekCycle === 'A' || slot?.weekCycle === 'B' ? slot.weekCycle : 'all'
           };
           if (alternation) {
             cleanSlot.alternation = alternation;
@@ -435,6 +437,66 @@ function normalizeSubjectsList(rawSubjects, legacyBlocks) {
   return [];
 }
 
+function normalizeScheduleOperatingFields(sch) {
+  const rawStart = Number(sch?.operatingStartMin);
+  const rawEnd = Number(sch?.operatingEndMin);
+  const operatingStartMin = Number.isFinite(rawStart)
+    ? Math.max(0, Math.min(1380, Math.floor(rawStart / 30) * 30))
+    : 360;
+  const operatingEndMin = Number.isFinite(rawEnd)
+    ? Math.max(operatingStartMin + 60, Math.min(1440, Math.ceil(rawEnd / 30) * 30))
+    : Math.max(operatingStartMin + 60, 1080);
+
+  let operatingDays = [];
+  if (Array.isArray(sch?.operatingDays)) {
+    const seen = new Set();
+    for (const d of sch.operatingDays) {
+      const n = Math.floor(Number(d));
+      if (Number.isFinite(n) && n >= 0 && n <= 6 && !seen.has(n)) {
+        seen.add(n);
+        operatingDays.push(n);
+      }
+    }
+    operatingDays.sort((a, b) => a - b);
+  }
+  if (operatingDays.length === 0) {
+    operatingDays = [0, 1, 2, 3, 4];
+  }
+
+  const freePeriods = Array.isArray(sch?.freePeriods)
+    ? sch.freePeriods
+        .filter((fp) => fp && typeof fp.startDate === 'string' && typeof fp.endDate === 'string')
+        .map((fp, idx) => {
+          const s = fp.startDate.trim();
+          const e = fp.endDate.trim();
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || !/^\d{4}-\d{2}-\d{2}$/.test(e)) return null;
+          return {
+            id: String(fp.id || `fp-${idx + 1}`),
+            name: String(fp.name || 'Periodo libre').trim() || 'Periodo libre',
+            startDate: s <= e ? s : e,
+            endDate: s <= e ? e : s
+          };
+        })
+        .filter(Boolean)
+    : [];
+
+  const rawAltWeeks = sch?.alternatingWeeks && typeof sch.alternatingWeeks === 'object'
+    ? sch.alternatingWeeks
+    : null;
+  const alternatingWeeks = {
+    enabled: Boolean(rawAltWeeks?.enabled),
+    referenceDate:
+      typeof rawAltWeeks?.referenceDate === 'string' &&
+      /^\d{4}-\d{2}-\d{2}$/.test(rawAltWeeks.referenceDate.trim())
+        ? rawAltWeeks.referenceDate.trim()
+        : '',
+    weekAEmpty: Boolean(rawAltWeeks?.weekAEmpty),
+    weekBEmpty: Boolean(rawAltWeeks?.weekBEmpty)
+  };
+
+  return { operatingStartMin, operatingEndMin, operatingDays, freePeriods, alternatingWeeks };
+}
+
 function normalizeSchedules(rawSchedules) {
   if (!Array.isArray(rawSchedules)) return [];
   return rawSchedules
@@ -449,6 +511,7 @@ function normalizeSchedules(rawSchedules) {
         ...rest
       } = sch;
 
+      const opAndCycles = normalizeScheduleOperatingFields(sch);
       const normalizedVariants = Array.isArray(rawVariants)
         ? rawVariants
             .filter((v) => v && typeof v === 'object')
@@ -467,6 +530,7 @@ function normalizeSchedules(rawSchedules) {
         const activeVariant = matchedActive || normalizedVariants[0];
         return {
           ...rest,
+          ...opAndCycles,
           id: String(sch.id),
           name: String(sch.name || 'Horario').trim() || 'Horario',
           startMode: sch.startMode === 'week' ? 'week' : 'date',
@@ -491,6 +555,7 @@ function normalizeSchedules(rawSchedules) {
 
       return {
         ...rest,
+        ...opAndCycles,
         id: String(sch.id),
         name: String(sch.name || 'Horario').trim() || 'Horario',
         startMode: sch.startMode === 'week' ? 'week' : 'date',
@@ -918,6 +983,42 @@ export async function loadData({ onCacheHit = null, forceRefresh = false } = {})
   }
 
   return buildAppDataFromRawDocs(rawByCol);
+}
+
+/**
+ * Obtiene toda la estructura del diario para exportar a PDF realizando
+ * una sola lectura a Firestore (`appMeta/diarySync`) y leyendo el resto desde caché local.
+ */
+export async function fetchDiaryForPdfExport(fallbackData = null) {
+  const remoteManifest = await fetchRemoteSyncManifest();
+  const remoteVersion = Number(remoteManifest?.data?.version) || 0;
+  const localCache = await readCachedDiarySnapshot().catch(() => null);
+
+  if (
+    localCache?.collections &&
+    ALL_DATA_COLLECTIONS.every((col) => Boolean(localCache.collections[col]?.docs))
+  ) {
+    const cachedRaw = {};
+    for (const col of ALL_DATA_COLLECTIONS) {
+      cachedRaw[col] = localCache.collections[col].docs;
+    }
+    const cachedAppData = buildAppDataFromRawDocs(cachedRaw);
+    const localVersion = Number(localCache?.syncMeta?.version) || 0;
+    if (
+      remoteManifest.networkError ||
+      !remoteVersion ||
+      remoteVersion === localVersion ||
+      fallbackData
+    ) {
+      return cachedAppData;
+    }
+  }
+
+  if (fallbackData && typeof fallbackData === 'object') {
+    return fallbackData;
+  }
+
+  return loadData();
 }
 
 /**

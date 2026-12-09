@@ -13,7 +13,8 @@ import {
   ArrowLeftRight,
   CalendarRange,
   Layers,
-  PenLine
+  PenLine,
+  CalendarClock
 } from 'lucide-react';
 import { isLightColor } from '../utils/constants';
 import { sanitizeHtml } from '../utils/html';
@@ -26,6 +27,7 @@ import {
   formatEventTimeLabel,
   formatFullDateSpanish,
   formatMinutesTo12h,
+  getActiveFreePeriod,
   getActiveSchedulesForDate,
   getEventsForDate,
   getMondayDayOfWeek,
@@ -228,13 +230,28 @@ export default function AgendaDayDetailView({
   const parsed = parseIsoDate(selectedDate);
   const dow = parsed ? getMondayDayOfWeek(parsed.year, parsed.month, parsed.day) : 0;
 
-  // Fusionar bloques fijos de pestañas vigentes en esa fecha + eventos de esa fecha
+  // Fusionar bloques fijos de pestañas vigentes en esa fecha (respetando días libres y operación) + eventos
+  const dayFreePeriods = useMemo(() => {
+    const activeSchedules = getActiveSchedulesForDate(schedules, selectedDate, weekStartDay);
+    return activeSchedules
+      .map((sch) => {
+        const fp = getActiveFreePeriod(sch, selectedDate, weekStartDay);
+        return fp ? { ...fp, scheduleName: sch.name } : null;
+      })
+      .filter(Boolean);
+  }, [schedules, selectedDate, weekStartDay]);
+
   const dayScheduleBlocks = useMemo(() => {
     const activeSchedules = getActiveSchedulesForDate(schedules, selectedDate, weekStartDay);
     const blocks = [];
     for (const sch of activeSchedules) {
       const varInfo = resolveScheduleVariant(sch);
-      for (const blk of expandScheduleBlocks(sch, { isoDate: selectedDate, weekStartDay })) {
+      for (const blk of expandScheduleBlocks(sch, {
+        isoDate: selectedDate,
+        weekStartDay,
+        respectFreePeriods: true,
+        respectOperatingWindow: true
+      })) {
         if (Number(blk.dayOfWeek) === dow) {
           blocks.push({
             id: `schblk-${sch.id}-${blk.id}`,
@@ -483,6 +500,17 @@ export default function AgendaDayDetailView({
 
       <div className="p-4 sm:p-5 bg-white grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5 items-stretch">
         <div className="min-w-0 flex flex-col space-y-3 lg:h-[560px]">
+        {dayFreePeriods.length > 0 && (
+          <div className="pl-[50px] sm:pl-[54px]">
+            <div className="px-3 py-2 rounded-[4px] border border-[#E5CE82] bg-[#FFF8DF] flex items-center gap-2 text-xs text-[#7A5908]">
+              <CalendarClock size={14} className="shrink-0 text-[#B07D12]" />
+              <span className="min-w-0 truncate">
+                <strong>Periodo de descanso:</strong>{' '}
+                {dayFreePeriods.map((fp) => `${fp.name} (${fp.scheduleName})`).join(' · ')}
+              </span>
+            </div>
+          </div>
+        )}
         <div className="pl-[50px] sm:pl-[54px] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#667788]">
           <span>
             Franja horaria:{' '}

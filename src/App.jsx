@@ -36,6 +36,7 @@ import {
 import { loadData, resetStorageCache, saveData } from './utils/storage';
 import { clearScheduleWidget, syncScheduleWidget } from './utils/widgetBridge';
 import { clearAgendaNotifications, syncAgendaNotifications } from './utils/notificationBridge';
+import { exportDiaryToPdf } from './utils/pdfExport';
 import { DEFAULT_OCCURRENCE_CATEGORIES, DEFAULT_GOAL_CATEGORIES } from './utils/constants';
 import { compareYearMonth, formatMonthLong, getGoalStatus, normalizeYearMonth } from './utils/dates';
 import { formatFullDateSpanish, getTodayIso } from './utils/agenda';
@@ -136,6 +137,8 @@ export default function App() {
   });
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
   const [goalCategoryModalOpen, setGoalCategoryModalOpen] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [pdfExportStage, setPdfExportStage] = useState('');
   const [confirmState, setConfirmState] = useState({
     open: false,
     kind: null,
@@ -707,6 +710,30 @@ export default function App() {
     await persistNextData({ agendaEvents: nextAgendaEvents }, toastMsg);
   };
 
+  const handleExportDiaryPdf = async () => {
+    if (exportingPdf || authState.profile?.role !== 'owner') return;
+    setExportingPdf(true);
+    setPdfExportStage('Preparando exportación...');
+    try {
+      const res = await exportDiaryToPdf({
+        currentData: data,
+        profile: authState.profile,
+        onProgress: (stage) => setPdfExportStage(stage || '')
+      });
+      showToast(
+        res?.platform === 'native'
+          ? `PDF listo (${res.fileName})`
+          : `Diario exportado a ${res?.fileName || 'PDF'}`,
+        'success'
+      );
+    } catch (err) {
+      showToast(err?.message || 'No se pudo exportar el diario a PDF.', 'error');
+    } finally {
+      setExportingPdf(false);
+      setPdfExportStage('');
+    }
+  };
+
   const handleSaveDailyThought = useCallback(
     async (dateIso, htmlContent, { silent = false } = {}) => {
       if (!dateIso || !canEditDiaryRef.current) return;
@@ -907,9 +934,12 @@ export default function App() {
         thoughtsCount={data.dailyThoughts.length}
         editMode={editMode && canEditDiary}
         canEditDiary={canEditDiary}
+        exportingPdf={exportingPdf}
+        pdfExportStage={pdfExportStage}
         userProfile={authState.profile}
         onOpenAccount={() => setAccountModalOpen(true)}
         onToggleEditMode={handleToggleEditMode}
+        onExportPdf={handleExportDiaryPdf}
       />
 
       <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-5 py-4 sm:py-5">
@@ -1274,6 +1304,9 @@ export default function App() {
         open={accountModalOpen}
         profile={authState.profile}
         currentDeviceId={authState.deviceId}
+        exportingPdf={exportingPdf}
+        pdfExportStage={pdfExportStage}
+        onExportDiaryPdf={handleExportDiaryPdf}
         onClose={() => setAccountModalOpen(false)}
         onProfileUpdated={(nextProfile) =>
           setAuthState((prev) => ({ ...prev, profile: nextProfile }))

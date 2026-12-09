@@ -58,6 +58,13 @@ public final class NextClassWidgetRenderer {
         public ScheduleWidgetStore.WidgetVariant nextUpcomingVariant = null;
         public long nextUpcomingDaysUntil = 0;
         public boolean hasAnyBlocks = false;
+        public boolean inOperation = false;
+        public String outOfOperationReason = "";
+        public ScheduleWidgetStore.WidgetFreePeriod activeFreePeriod = null;
+        public String currentCycleWeek = "A";
+        public boolean isEmptyAlternatingWeek = false;
+        public String nextClassOutOfOpLabel = "";
+        public int weekStartDay = 0;
         public ClassOccurrence current = null;
         public ClassOccurrence next = null;
         public List<ClassOccurrence> later = new ArrayList<>();
@@ -272,54 +279,92 @@ public final class NextClassWidgetRenderer {
         }
 
         state.scheduleStatus = "active";
+        state.weekStartDay = weekStartDay;
+
+        int todayDow = (today.getDayOfWeek().getValue() + 6) % 7;
+        int opStart = Math.max(0, schedule.operatingStartMin);
+        int opEnd = Math.min(1440, Math.max(opStart + 60, schedule.operatingEndMin));
+        boolean isOpDay = schedule.operatingDays == null
+                || schedule.operatingDays.isEmpty()
+                || schedule.operatingDays.contains(todayDow);
+        boolean isOpTime = nowMin >= opStart && nowMin < opEnd;
+
+        state.activeFreePeriod = findActiveFreePeriod(schedule, today);
+        state.currentCycleWeek = computeAlternatingCycleWeek(schedule, today, weekStartDay);
+        state.isEmptyAlternatingWeek = schedule.altWeeksEnabled
+                && (("A".equals(state.currentCycleWeek) && schedule.altWeekAEmpty)
+                        || ("B".equals(state.currentCycleWeek) && schedule.altWeekBEmpty));
+
+        state.inOperation = isOpDay
+                && isOpTime
+                && state.activeFreePeriod == null
+                && !state.isEmptyAlternatingWeek;
+
+        if (state.activeFreePeriod != null) {
+            state.outOfOperationReason = "free_period";
+        } else if (!isOpDay) {
+            state.outOfOperationReason = "non_operating_day";
+        } else if (state.isEmptyAlternatingWeek) {
+            state.outOfOperationReason = "empty_alternating_week";
+        } else if (!isOpTime) {
+            state.outOfOperationReason = "outside_hours";
+        } else {
+            state.outOfOperationReason = "";
+        }
 
         if (!state.hasAnyBlocks) {
             state.nextTransitionEpochMs = epochAtNextMidnight(today);
             return state;
         }
 
-        List<ScheduleWidgetStore.WidgetBlock> todayBlocks = getSortedBlocksForDate(
-                sourceBlocks, today, schedule.startDate, schedule.endDate, weekStartDay
-        );
+        List<ScheduleWidgetStore.WidgetBlock> todayBlocks =
+                (isOpDay && state.activeFreePeriod == null && !state.isEmptyAlternatingWeek)
+                        ? getSortedBlocksForDate(sourceBlocks, today, schedule, weekStartDay)
+                        : Collections.emptyList();
         state.totalTodayCount = todayBlocks.size();
 
-        for (ScheduleWidgetStore.WidgetBlock blk : todayBlocks) {
-            if (blk.startMin <= nowMin && nowMin < blk.endMin) {
-                if (state.current == null) {
-                    ClassOccurrence cur = new ClassOccurrence();
-                    cur.block = blk;
-                    cur.date = today;
-                    cur.dayOffset = 0;
-                    state.current = cur;
+        if (state.inOperation) {
+            for (ScheduleWidgetStore.WidgetBlock blk : todayBlocks) {
+                if (blk.startMin <= nowMin && nowMin < blk.endMin) {
+                    if (state.current == null) {
+                        ClassOccurrence cur = new ClassOccurrence();
+                        cur.block = blk;
+                        cur.date = today;
+                        cur.dayOffset = 0;
+                        state.current = cur;
+                    }
+                } else if (blk.startMin > nowMin) {
+                    state.remainingTodayCount += 1;
                 }
-            } else if (blk.startMin > nowMin) {
+            }
+            if (state.current != null) {
                 state.remainingTodayCount += 1;
             }
-        }
-        if (state.current != null) {
-            state.remainingTodayCount += 1;
+        } else if (isOpDay && state.activeFreePeriod == null && !state.isEmptyAlternatingWeek && nowMin < opStart) {
+            state.remainingTodayCount = todayBlocks.size();
         }
 
         List<ClassOccurrence> futureQueue = new ArrayList<>();
-        for (ScheduleWidgetStore.WidgetBlock blk : todayBlocks) {
-            if (state.current != null && blk == state.current.block) continue;
-            if (blk.startMin > nowMin || (state.current != null && blk.endMin > nowMin && blk.startMin >= state.current.block.startMin)) {
-                ClassOccurrence occ = new ClassOccurrence();
-                occ.block = blk;
-                occ.date = today;
-                occ.dayOffset = 0;
-                futureQueue.add(occ);
+        if (state.inOperation || (isOpDay && state.activeFreePeriod == null && !state.isEmptyAlternatingWeek && nowMin < opStart)) {
+            for (ScheduleWidgetStore.WidgetBlock blk : todayBlocks) {
+                if (state.current != null && blk == state.current.block) continue;
+                if (blk.startMin > nowMin || (state.current != null && blk.endMin > nowMin && blk.startMin >= state.current.block.startMin)) {
+                    ClassOccurrence occ = new ClassOccurrence();
+                    occ.block = blk;
+                    occ.date = today;
+                    occ.dayOffset = 0;
+                    futureQueue.add(occ);
+                }
             }
         }
 
-        LocalDate futureLimit = today.plusDays(14);
+        LocalDate futureLimit = today.plusDays(180);
         if (endDate != null && endDate.isBefore(futureLimit)) {
             futureLimit = endDate;
         }
         for (LocalDate d = today.plusDays(1); !d.isAfter(futureLimit) && futureQueue.size() < 7; d = d.plusDays(1)) {
-            List<ScheduleWidgetStore.WidgetBlock> dayBlocks = getSortedBlocksForDate(
-                    sourceBlocks, d, schedule.startDate, schedule.endDate, weekStartDay
-            );
+            List<ScheduleWidgetStore.WidgetBlock> dayBlocks =
+                    getSortedBlocksForDate(sourceBlocks, d, schedule, weekStartDay);
             int offset = (int) ChronoUnit.DAYS.between(today, d);
             for (ScheduleWidgetStore.WidgetBlock blk : dayBlocks) {
                 ClassOccurrence occ = new ClassOccurrence();
@@ -338,10 +383,21 @@ public final class NextClassWidgetRenderer {
             }
         }
 
+        if (!state.inOperation && state.next != null) {
+            if (state.next.dayOffset == 0) {
+                state.nextClassOutOfOpLabel = "primera clase hoy a las " + formatTime12h(state.next.block.startMin);
+            } else {
+                state.nextClassOutOfOpLabel = formatOutOfOperationNextClassLabel(today, state.next.date, weekStartDay);
+            }
+        }
+
         long nowMs = System.currentTimeMillis();
         if (state.current != null) {
             long endMs = epochAtDateMinute(today, state.current.block.endMin);
             state.nextTransitionEpochMs = Math.min(endMs, nowMs + 10 * 60_000L);
+        } else if (isOpDay && state.activeFreePeriod == null && !state.isEmptyAlternatingWeek && nowMin < opStart) {
+            long startOpMs = epochAtDateMinute(today, opStart);
+            state.nextTransitionEpochMs = Math.min(startOpMs, nowMs + 15 * 60_000L);
         } else if (state.next != null && state.next.dayOffset == 0) {
             long startMs = epochAtDateMinute(today, state.next.block.startMin);
             state.nextTransitionEpochMs = Math.min(startMs, nowMs + 15 * 60_000L);
@@ -603,6 +659,10 @@ public final class NextClassWidgetRenderer {
             ResolvedState state,
             boolean showChangeButton
     ) {
+        if (!state.inOperation) {
+            drawCompactOutOfOperation(canvas, w, h, px, widthDp, state, showChangeButton);
+            return;
+        }
         if (!state.hasAnyBlocks || (state.current == null && state.next == null)) {
             drawActiveCompactEmpty(canvas, w, h, px, schedule, state, showChangeButton);
             return;
@@ -748,6 +808,10 @@ public final class NextClassWidgetRenderer {
         float padBottom = 10f * px;
         RectF contentBox = new RectF(padX, headerH + padTop, w - padX, h - padBottom);
 
+        if (!state.inOperation) {
+            drawOutOfOperationActiveBody(canvas, contentBox, px, widthDp, heightDp, state, false);
+            return;
+        }
         if (!state.hasAnyBlocks || (state.current == null && state.next == null)) {
             drawActiveEmptyMessage(canvas, contentBox, px, state);
             return;
@@ -816,6 +880,10 @@ public final class NextClassWidgetRenderer {
         float padBottom = 11f * px;
         RectF contentBox = new RectF(padX, headerH + padTop, w - padX, h - padBottom);
 
+        if (!state.inOperation) {
+            drawOutOfOperationActiveBody(canvas, contentBox, px, widthDp, heightDp, state, true);
+            return;
+        }
         if (!state.hasAnyBlocks || (state.current == null && state.next == null)) {
             drawActiveEmptyMessage(canvas, contentBox, px, state);
             return;
@@ -1389,6 +1457,210 @@ public final class NextClassWidgetRenderer {
     }
 
     // -------------------------------------------------------------------------
+    // FUERA DE OPERACIÓN DENTRO DE PERIODO ACTIVO (DESCANSO / FIN DE SEMANA / HORA / SEM VACÍA)
+    // -------------------------------------------------------------------------
+    private static String buildOutOfOperationTitle(ResolvedState state) {
+        if (state.activeFreePeriod != null) {
+            String name = state.activeFreePeriod.name != null ? state.activeFreePeriod.name.trim() : "Descanso";
+            return "Descanso: " + name;
+        }
+        if ("empty_alternating_week".equals(state.outOfOperationReason)) {
+            return "Semana " + state.currentCycleWeek + " libre (sin clases)";
+        }
+        if ("non_operating_day".equals(state.outOfOperationReason)) {
+            return "Día sin operación";
+        }
+        return "Fuera de horario operativo";
+    }
+
+    private static void drawCompactOutOfOperation(
+            Canvas canvas,
+            float w,
+            float h,
+            float px,
+            int widthDp,
+            ResolvedState state,
+            boolean showChangeButton
+    ) {
+        float padX = 10f * px;
+        float padY = Math.max(6f * px, h * 0.11f);
+        RectF box = new RectF(padX, padY, w - padX, h - padY);
+        boolean isBreak = state.activeFreePeriod != null;
+
+        Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        fill.setShader(new LinearGradient(
+                0f, box.top, 0f, box.bottom,
+                isBreak ? 0xFFFFFBF0 : 0xFFFFFFFF,
+                isBreak ? 0xFFFFF4D2 : 0xFFF2F7FA,
+                Shader.TileMode.CLAMP
+        ));
+        canvas.drawRoundRect(box, 6f * px, 6f * px, fill);
+
+        Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(Math.max(1f, 1f * px));
+        stroke.setColor(isBreak ? 0xFFE5CE82 : 0xFFC2D6E2);
+        canvas.drawRoundRect(box, 6f * px, 6f * px, stroke);
+
+        float innerLeft = box.left + 9f * px;
+        float rightInset = showChangeButton ? 24f * px : 0f;
+        float innerTop = box.top + 6f * px;
+        float innerBottom = box.bottom - 6f * px;
+
+        TextPaint hdrPaint = makeTextPaint(8.6f * px, true, isBreak ? 0xFF7A5908 : 0xFF0077A8);
+        TextPaint msgPaint = makeTextPaint(widthDp >= 210 ? 10.6f * px : 9.8f * px, true, 0xFF223344);
+        TextPaint clsPaint = makeTextPaint(8.2f * px, false, 0xFF5C7080);
+
+        float hdrH = hdrPaint.descent() - hdrPaint.ascent();
+        float msgH = msgPaint.descent() - msgPaint.ascent();
+        float clsH = clsPaint.descent() - clsPaint.ascent();
+
+        String title = buildOutOfOperationTitle(state);
+        float hdrW = Math.max(20f * px, (box.right - 9f * px - rightInset) - innerLeft);
+        if (isBreak) {
+            drawCalendarMiniIcon(canvas, innerLeft, innerTop + (hdrH - 8f * px) * 0.5f, 8f * px, px, 0xFFB07D12);
+            CharSequence fitHdr = TextUtils.ellipsize(title, hdrPaint, Math.max(14f * px, hdrW - 11f * px), TextUtils.TruncateAt.END);
+            canvas.drawText(fitHdr, 0, fitHdr.length(), innerLeft + 11f * px, innerTop - hdrPaint.ascent(), hdrPaint);
+        } else {
+            CharSequence fitHdr = TextUtils.ellipsize(title, hdrPaint, hdrW, TextUtils.TruncateAt.END);
+            canvas.drawText(fitHdr, 0, fitHdr.length(), innerLeft, innerTop - hdrPaint.ascent(), hdrPaint);
+        }
+
+        String mainLine = (state.nextClassOutOfOpLabel != null && !state.nextClassOutOfOpLabel.isEmpty())
+                ? state.nextClassOutOfOpLabel
+                : "Sin más clases en este periodo";
+        float fullW = Math.max(20f * px, box.width() - 18f * px);
+        float yMsgTop = innerTop + hdrH + 3.5f * px;
+        boolean canDrawCls = state.next != null && (innerBottom - (yMsgTop + msgH + 2f * px) >= clsH);
+
+        float msgBase = yMsgTop - msgPaint.ascent();
+        CharSequence fitMsg = TextUtils.ellipsize(mainLine, msgPaint, fullW, TextUtils.TruncateAt.END);
+        canvas.drawText(fitMsg, 0, fitMsg.length(), innerLeft, msgBase, msgPaint);
+
+        if (canDrawCls) {
+            String nextDetail = safeTitle(state.next.block) + " · " + formatTime12h(state.next.block.startMin);
+            CharSequence fitCls = TextUtils.ellipsize(nextDetail, clsPaint, fullW, TextUtils.TruncateAt.END);
+            canvas.drawText(fitCls, 0, fitCls.length(), innerLeft, innerBottom - clsPaint.descent(), clsPaint);
+        }
+    }
+
+    private static void drawOutOfOperationActiveBody(
+            Canvas canvas,
+            RectF contentBox,
+            float px,
+            int widthDp,
+            int heightDp,
+            ResolvedState state,
+            boolean isLarge
+    ) {
+        boolean isBreak = state.activeFreePeriod != null;
+        String statusHeadline = buildOutOfOperationTitle(state);
+        String nextLabel = (state.nextClassOutOfOpLabel != null && !state.nextClassOutOfOpLabel.isEmpty())
+                ? state.nextClassOutOfOpLabel
+                : "Sin más clases programadas en este periodo.";
+
+        boolean twoCols = widthDp >= 235 && state.next != null;
+        float radius = 6f * px;
+
+        RectF infoBox;
+        RectF nextBox = null;
+        if (twoCols) {
+            float gap = 8f * px;
+            float leftW = (contentBox.width() - gap) * 0.56f;
+            infoBox = new RectF(contentBox.left, contentBox.top, contentBox.left + leftW, contentBox.bottom);
+            nextBox = new RectF(infoBox.right + gap, contentBox.top, contentBox.right, contentBox.bottom);
+        } else if (isLarge && state.next != null && contentBox.height() >= 145f * px) {
+            float gap = 8f * px;
+            float infoH = Math.min(92f * px, contentBox.height() * 0.48f);
+            infoBox = new RectF(contentBox.left, contentBox.top, contentBox.right, contentBox.top + infoH);
+            nextBox = new RectF(contentBox.left, infoBox.bottom + gap, contentBox.right, contentBox.bottom);
+        } else {
+            infoBox = contentBox;
+        }
+
+        // Tarjeta retro de descanso o fuera de operación
+        Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        fill.setShader(new LinearGradient(
+                0f, infoBox.top, 0f, infoBox.bottom,
+                isBreak ? 0xFFFFFBF0 : 0xFFFFFFFF,
+                isBreak ? 0xFFFFF4D2 : 0xFFF2F7FA,
+                Shader.TileMode.CLAMP
+        ));
+        canvas.drawRoundRect(infoBox, radius, radius, fill);
+
+        Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(Math.max(1f, 1f * px));
+        stroke.setColor(isBreak ? 0xFFE5CE82 : 0xFFC2D6E2);
+        canvas.drawRoundRect(infoBox, radius, radius, stroke);
+
+        float padX = 10f * px;
+        float padY = 8f * px;
+        float innerLeft = infoBox.left + padX;
+        float innerW = Math.max(24f * px, infoBox.width() - padX * 2f);
+        float y = infoBox.top + padY;
+        float yBot = infoBox.bottom - padY;
+
+        TextPaint tagPaint = makeTextPaint(8.0f * px, true, isBreak ? 0xFFB07D12 : 0xFF0077A8);
+        TextPaint msgPaint = makeTextPaint(isLarge ? 12.2f * px : 11.2f * px, true, isBreak ? 0xFF4A3504 : 0xFF223344);
+        TextPaint hintPaint = makeTextPaint(8.6f * px, false, isBreak ? 0xFF7A5908 : 0xFF5C7080);
+
+        float tagH = tagPaint.descent() - tagPaint.ascent();
+        float msgLineH = msgPaint.descent() - msgPaint.ascent();
+        float hintH = hintPaint.descent() - hintPaint.ascent();
+
+        if (isBreak) {
+            drawCalendarMiniIcon(canvas, innerLeft, y + (tagH - 8.5f * px) * 0.5f, 8.5f * px, px, 0xFFB07D12);
+            CharSequence fitTag = TextUtils.ellipsize(statusHeadline.toUpperCase(), tagPaint, Math.max(16f * px, innerW - 12f * px), TextUtils.TruncateAt.END);
+            canvas.drawText(fitTag, 0, fitTag.length(), innerLeft + 12f * px, y - tagPaint.ascent(), tagPaint);
+        } else {
+            CharSequence fitTag = TextUtils.ellipsize(statusHeadline.toUpperCase(), tagPaint, innerW, TextUtils.TruncateAt.END);
+            canvas.drawText(fitTag, 0, fitTag.length(), innerLeft, y - tagPaint.ascent(), tagPaint);
+        }
+        y += tagH + 5f * px;
+
+        String subHint = "";
+        if (isBreak && state.activeFreePeriod != null) {
+            String fpStart = formatDayAndMonthEs(state.activeFreePeriod.startDate);
+            String fpEnd = formatDayAndMonthEs(state.activeFreePeriod.endDate);
+            if (fpStart != null && fpEnd != null) {
+                subHint = fpStart.equals(fpEnd) ? fpStart : ("Del " + fpStart + " al " + fpEnd);
+            }
+        } else if (state.next != null && nextBox == null) {
+            subHint = safeTitle(state.next.block) + " · " + formatTime12h(state.next.block.startMin);
+        }
+
+        boolean canShowHint = !subHint.isEmpty() && (yBot - y >= msgLineH + hintH + 6f * px);
+        float availForMsg = canShowHint ? (yBot - y - hintH - 4f * px) : (yBot - y);
+        int maxLines = availForMsg >= msgLineH * 2.15f ? 2 : 1;
+
+        StaticLayout msgLayout = StaticLayout.Builder
+                .obtain(nextLabel, 0, nextLabel.length(), msgPaint, Math.max(20, Math.round(innerW)))
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setMaxLines(maxLines)
+                .setEllipsize(TextUtils.TruncateAt.END)
+                .setIncludePad(false)
+                .build();
+
+        canvas.save();
+        canvas.translate(innerLeft, y);
+        msgLayout.draw(canvas);
+        canvas.restore();
+
+        if (canShowHint) {
+            CharSequence fitHint = TextUtils.ellipsize(subHint, hintPaint, innerW, TextUtils.TruncateAt.END);
+            canvas.drawText(fitHint, 0, fitHint.length(), innerLeft, yBot - hintPaint.descent(), hintPaint);
+        }
+
+        if (nextBox != null && state.next != null) {
+            List<ClassOccurrence> queue = new ArrayList<>();
+            queue.add(state.next);
+            queue.addAll(state.later);
+            drawRetroQueueBox(canvas, nextBox, radius, px, "PRÓXIMAS CLASES REALES", queue, true);
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // HELPERS DE DIBUJO RETRO
     // -------------------------------------------------------------------------
     private static void drawThinBorder(Canvas canvas, Path path, int color, float px) {
@@ -1635,27 +1907,119 @@ public final class NextClassWidgetRenderer {
         );
     }
 
+    private static ScheduleWidgetStore.WidgetFreePeriod findActiveFreePeriod(
+            ScheduleWidgetStore.WidgetSchedule schedule,
+            LocalDate today
+    ) {
+        if (schedule == null || today == null || schedule.freePeriods == null || schedule.freePeriods.isEmpty()) {
+            return null;
+        }
+        String todayIso = today.toString();
+        for (ScheduleWidgetStore.WidgetFreePeriod fp : schedule.freePeriods) {
+            if (fp != null && fp.startDate != null && fp.endDate != null
+                    && todayIso.compareTo(fp.startDate) >= 0
+                    && todayIso.compareTo(fp.endDate) <= 0) {
+                return fp;
+            }
+        }
+        return null;
+    }
+
+    private static String computeAlternatingCycleWeek(
+            ScheduleWidgetStore.WidgetSchedule schedule,
+            LocalDate targetDate,
+            int weekStartDay
+    ) {
+        if (schedule == null || !schedule.altWeeksEnabled || targetDate == null) return "A";
+        LocalDate ref = parseDateSafe(schedule.altWeeksRefDate);
+        if (ref == null) ref = parseDateSafe(schedule.startDate);
+        if (ref == null) return "A";
+
+        int normStart = ((weekStartDay % 7) + 7) % 7;
+        int refDow = (ref.getDayOfWeek().getValue() + 6) % 7;
+        int targetDow = (targetDate.getDayOfWeek().getValue() + 6) % 7;
+        LocalDate refAnchor = ref.minusDays((refDow - normStart + 7) % 7);
+        LocalDate targetAnchor = targetDate.minusDays((targetDow - normStart + 7) % 7);
+        long weeksDiff = ChronoUnit.DAYS.between(refAnchor, targetAnchor) / 7L;
+        return Math.floorMod(weeksDiff, 2L) == 0 ? "A" : "B";
+    }
+
+    private static String formatOutOfOperationNextClassLabel(
+            LocalDate today,
+            LocalDate target,
+            int weekStartDay
+    ) {
+        if (today == null || target == null) return "";
+        long diffDays = ChronoUnit.DAYS.between(today, target);
+        if (diffDays <= 0) return "";
+        if (diffDays == 1) return "primera clase mañana";
+
+        int normStart = ((weekStartDay % 7) + 7) % 7;
+        int todayDow = (today.getDayOfWeek().getValue() + 6) % 7;
+        int targetDow = (target.getDayOfWeek().getValue() + 6) % 7;
+        LocalDate todayWeekStart = today.minusDays((todayDow - normStart + 7) % 7);
+        LocalDate targetWeekStart = target.minusDays((targetDow - normStart + 7) % 7);
+        long weekDiff = ChronoUnit.DAYS.between(todayWeekStart, targetWeekStart) / 7L;
+
+        if (weekDiff == 0) {
+            return "primera clase en " + diffDays + " días";
+        }
+
+        String dayName = DAYS_LONG_CAP[targetDow].toLowerCase();
+        String monthName = MONTHS_ES[target.getMonthValue() - 1];
+
+        if (weekDiff == 1) {
+            return "primera clase el " + dayName + " de la próxima semana";
+        }
+        if (target.getYear() == today.getYear()) {
+            return "primera clase el " + dayName + " " + target.getDayOfMonth() + " de " + monthName;
+        }
+        return "primera clase el " + dayName + " " + target.getDayOfMonth() + " de " + monthName + " de " + target.getYear();
+    }
+
     private static List<ScheduleWidgetStore.WidgetBlock> getSortedBlocksForDate(
             List<ScheduleWidgetStore.WidgetBlock> sourceBlocks,
             LocalDate targetDate,
-            String startDateIso,
-            String endDateIso,
+            ScheduleWidgetStore.WidgetSchedule schedule,
             int weekStartDay
     ) {
-        if (sourceBlocks == null || sourceBlocks.isEmpty() || targetDate == null) {
+        if (sourceBlocks == null || sourceBlocks.isEmpty() || targetDate == null || schedule == null) {
             return Collections.emptyList();
         }
-        LocalDate start = parseDateSafe(startDateIso);
-        LocalDate end = parseDateSafe(endDateIso);
+        LocalDate start = parseDateSafe(schedule.startDate);
+        LocalDate end = parseDateSafe(schedule.endDate);
         if (start != null && targetDate.isBefore(start)) return Collections.emptyList();
         if (end != null && targetDate.isAfter(end)) return Collections.emptyList();
+        if (findActiveFreePeriod(schedule, targetDate) != null) return Collections.emptyList();
 
         int dow = (targetDate.getDayOfWeek().getValue() + 6) % 7;
-        int periodWeek = computePeriodWeekNumber(targetDate, startDateIso, endDateIso, weekStartDay);
+        if (schedule.operatingDays != null && !schedule.operatingDays.isEmpty()
+                && !schedule.operatingDays.contains(dow)) {
+            return Collections.emptyList();
+        }
+
+        String cycleWeek = computeAlternatingCycleWeek(schedule, targetDate, weekStartDay);
+        if (schedule.altWeeksEnabled) {
+            if (("A".equals(cycleWeek) && schedule.altWeekAEmpty)
+                    || ("B".equals(cycleWeek) && schedule.altWeekBEmpty)) {
+                return Collections.emptyList();
+            }
+        }
+
+        int opStart = Math.max(0, schedule.operatingStartMin);
+        int opEnd = Math.min(1440, Math.max(opStart + 60, schedule.operatingEndMin));
+        int periodWeek = computePeriodWeekNumber(targetDate, schedule.startDate, schedule.endDate, weekStartDay);
 
         List<ScheduleWidgetStore.WidgetBlock> out = new ArrayList<>();
         for (ScheduleWidgetStore.WidgetBlock blk : sourceBlocks) {
             if (blk == null || blk.dayOfWeek != dow) continue;
+            if (blk.endMin <= opStart || blk.startMin >= opEnd) continue;
+            if (schedule.altWeeksEnabled) {
+                String wc = blk.weekCycle != null ? blk.weekCycle : "all";
+                if (!"all".equals(wc) && !wc.equals(cycleWeek)) {
+                    continue;
+                }
+            }
             String mode = blk.altMode != null ? blk.altMode : "";
             if (mode.isEmpty() || "overlap".equals(mode)) {
                 out.add(blk);

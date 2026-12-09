@@ -7,6 +7,7 @@ import {
   getActiveSchedulesForDate,
   getMondayDayOfWeek,
   getTodayIso,
+  isDateInRawFreePeriod,
   parseIsoDate,
   shiftIsoDate
 } from './agenda';
@@ -60,10 +61,16 @@ export function buildUpcomingAgendaNotifications({
     if (!parsed) continue;
     const dow = getMondayDayOfWeek(parsed.year, parsed.month, parsed.day);
 
-    // 1. Asignaturas / clases activas ese día
+    // 1. Asignaturas / clases activas ese día (silenciadas en periodos libres, días sin operación y semanas alternas vacías)
     const activeSchedules = getActiveSchedulesForDate(schedules, dateIso, weekStartDay);
     for (const sch of activeSchedules) {
-      const blocks = expandScheduleBlocks(sch, { isoDate: dateIso, weekStartDay });
+      if (isDateInRawFreePeriod(sch, dateIso)) continue;
+      const blocks = expandScheduleBlocks(sch, {
+        isoDate: dateIso,
+        weekStartDay,
+        respectFreePeriods: true,
+        respectOperatingWindow: true
+      });
       for (const blk of blocks) {
         if (!blk.notifyEnabled || Number(blk.dayOfWeek) !== dow) continue;
         const triggerAtMs = toLocalEpochMs(dateIso, blk.startMin - 20);

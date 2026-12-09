@@ -24,7 +24,9 @@ import {
   CalendarClock,
   Smartphone,
   Download,
-  ExternalLink
+  ExternalLink,
+  FileText,
+  Loader2
 } from 'lucide-react';
 import ImageCropperModal from './ImageCropperModal';
 import {
@@ -123,6 +125,9 @@ export default function AccountSettingsModal({
   open,
   profile,
   currentDeviceId,
+  exportingPdf = false,
+  pdfExportStage = '',
+  onExportDiaryPdf,
   onClose,
   onProfileUpdated,
   onLogout,
@@ -812,6 +817,44 @@ export default function AccountSettingsModal({
                     </select>
                   </div>
                 </div>
+
+                {/* Exportar diario completo a PDF (Solo Owner) */}
+                {isOwner && onExportDiaryPdf && (
+                  <div className="rounded-[5px] border border-[#D5E2E9] bg-white p-3.5 sm:p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-1.5">
+                          <FileText size={14} className="text-[#0084B4] shrink-0" />
+                          <h3 className="text-xs font-bold text-[#222222]">
+                            Exportar diario completo a PDF
+                          </h3>
+                        </div>
+                        <p className="text-[11px] text-[#667788] leading-relaxed">
+                          Compila todas las secciones del diario con LaTeX + Tectonic en estética Twitter 2010 usando una sola lectura a Firestore.
+                        </p>
+                        {exportingPdf && pdfExportStage && (
+                          <p className="text-[11px] font-bold text-[#056DA1] pt-0.5">
+                            {pdfExportStage}
+                          </p>
+                        )}
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={exportingPdf}
+                        onClick={onExportDiaryPdf}
+                        className="tw-btn-primary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold cursor-pointer disabled:opacity-60 shrink-0"
+                      >
+                        {exportingPdf ? (
+                          <Loader2 size={13} className="animate-spin" />
+                        ) : (
+                          <FileText size={13} />
+                        )}
+                        <span>{exportingPdf ? 'Generando PDF...' : 'Exportar PDF'}</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {/* App Android (Capacitor · APK) */}
                 <div className="rounded-[5px] border border-[#D5E2E9] bg-white p-3.5 sm:p-4 space-y-2.5 overflow-hidden">

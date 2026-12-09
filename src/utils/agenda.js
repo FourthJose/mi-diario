@@ -59,6 +59,9 @@ const WEEK_ORDINAL_TEXT = {
 };
 
 export const MAX_SCHEDULE_VARIANTS = 5;
+export const DEFAULT_OPERATING_START_MIN = 360; // 6:00 AM
+export const DEFAULT_OPERATING_END_MIN = 1080; // 6:00 PM
+export const DEFAULT_OPERATING_DAYS = [0, 1, 2, 3, 4]; // Lunes a Viernes
 
 const MONTH_NAMES_SHORT_ES = [
   'ene',
@@ -293,6 +296,121 @@ export function isScheduleActiveOnDate(schedule, isoDate, weekStartDay = 0) {
   const { startDate, endDate } = resolveScheduleRange(schedule, weekStartDay);
   if (!startDate || !endDate || startDate > endDate) return false;
   return isoDate >= startDate && isoDate <= endDate;
+}
+
+export function getScheduleOperatingConfig(schedule) {
+  const rawStart = Number(schedule?.operatingStartMin);
+  const rawEnd = Number(schedule?.operatingEndMin);
+  const startMin = Number.isFinite(rawStart)
+    ? Math.max(0, Math.min(1380, Math.floor(rawStart / 30) * 30))
+    : DEFAULT_OPERATING_START_MIN;
+  const endMin = Number.isFinite(rawEnd)
+    ? Math.max(startMin + 60, Math.min(1440, Math.ceil(rawEnd / 30) * 30))
+    : Math.max(startMin + 60, DEFAULT_OPERATING_END_MIN);
+
+  let days = [];
+  if (Array.isArray(schedule?.operatingDays)) {
+    const seen = new Set();
+    for (const d of schedule.operatingDays) {
+      const n = Math.floor(Number(d));
+      if (Number.isFinite(n) && n >= 0 && n <= 6 && !seen.has(n)) {
+        seen.add(n);
+        days.push(n);
+      }
+    }
+    days.sort((a, b) => a - b);
+  }
+  if (days.length === 0) {
+    days = [...DEFAULT_OPERATING_DAYS];
+  }
+  return { startMin, endMin, days };
+}
+
+export function getScheduleFreePeriods(schedule) {
+  if (!Array.isArray(schedule?.freePeriods)) return [];
+  return schedule.freePeriods
+    .filter((fp) => fp && parseIsoDate(fp.startDate) && parseIsoDate(fp.endDate))
+    .map((fp, idx) => {
+      const startDate = String(fp.startDate).trim();
+      const endDate = String(fp.endDate).trim();
+      return {
+        id: String(fp.id || `fp-${idx + 1}`),
+        name: String(fp.name || 'Periodo libre').trim() || 'Periodo libre',
+        startDate: startDate <= endDate ? startDate : endDate,
+        endDate: startDate <= endDate ? endDate : startDate
+      };
+    })
+    .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.endDate.localeCompare(b.endDate));
+}
+
+export function isDateInRawFreePeriod(schedule, isoDate) {
+  if (!schedule || !parseIsoDate(isoDate)) return false;
+  return getScheduleFreePeriods(schedule).some(
+    (fp) => isoDate >= fp.startDate && isoDate <= fp.endDate
+  );
+}
+
+/**
+ * Devuelve el periodo libre activo únicamente si `isoDate` también está dentro
+ * del periodo general vigente del horario. Fuera del periodo general retorna null.
+ */
+export function getActiveFreePeriod(schedule, isoDate = getTodayIso(), weekStartDay = 0) {
+  if (!schedule || !isScheduleActiveOnDate(schedule, isoDate, weekStartDay)) {
+    return null;
+  }
+  return (
+    getScheduleFreePeriods(schedule).find(
+      (fp) => isoDate >= fp.startDate && isoDate <= fp.endDate
+    ) || null
+  );
+}
+
+export function getScheduleAlternatingConfig(schedule) {
+  const raw = schedule?.alternatingWeeks;
+  const enabled = Boolean(raw?.enabled);
+  const referenceDate = parseIsoDate(raw?.referenceDate) ? String(raw.referenceDate).trim() : '';
+  return {
+    enabled,
+    referenceDate,
+    weekAEmpty: Boolean(raw?.weekAEmpty),
+    weekBEmpty: Boolean(raw?.weekBEmpty)
+  };
+}
+
+export function getAlternatingWeekForDate(schedule, isoDate = getTodayIso(), weekStartDay = 0) {
+  const cfg = getScheduleAlternatingConfig(schedule);
+  if (!cfg.enabled) return 'A';
+  const target = parseIsoDate(isoDate);
+  if (!target) return 'A';
+  const { startDate } = resolveScheduleRange(schedule, weekStartDay);
+  const refIso = cfg.referenceDate || startDate || isoDate;
+  const refParsed = parseIsoDate(refIso);
+  if (!refParsed) return 'A';
+
+  const refOffset = getDayOffsetFromWeekStart(
+    refParsed.year,
+    refParsed.month,
+    refParsed.day,
+    weekStartDay
+  );
+  const targetOffset = getDayOffsetFromWeekStart(
+    target.year,
+    target.month,
+    target.day,
+    weekStartDay
+  );
+  const refAnchor = shiftIsoDate(refIso, -refOffset);
+  const targetAnchor = shiftIsoDate(isoDate, -targetOffset);
+  const weekDiff = Math.round(daysBetweenIso(refAnchor, targetAnchor) / 7);
+  return ((weekDiff % 2) + 2) % 2 === 0 ? 'A' : 'B';
+}
+
+export function isAlternatingWeekEmpty(schedule, cycleWeek) {
+  const cfg = getScheduleAlternatingConfig(schedule);
+  if (!cfg.enabled) return false;
+  if (cycleWeek === 'A') return cfg.weekAEmpty;
+  if (cycleWeek === 'B') return cfg.weekBEmpty;
+  return false;
 }
 
 export function getActiveSchedulesForDate(schedules = [], isoDate = getTodayIso(), weekStartDay = 0) {
@@ -721,6 +839,7 @@ export function formatAlternationSummary(alt) {
 }
 
 function buildExpandedBlockItem(sub, slotObj, slotId, blockId, alternationMeta = null) {
+  const weekCycle = slotObj?.weekCycle === 'A' || slotObj?.weekCycle === 'B' ? slotObj.weekCycle : 'all';
   return {
     id: blockId,
     slotId,
@@ -734,6 +853,7 @@ function buildExpandedBlockItem(sub, slotObj, slotId, blockId, alternationMeta =
     details: typeof sub.details === 'string' ? sub.details.trim() : '',
     color: sub.color || '#0084B4',
     notifyEnabled: Boolean(sub.notifyEnabled),
+    weekCycle,
     subject: sub,
     alternation: alternationMeta
   };
@@ -741,7 +861,8 @@ function buildExpandedBlockItem(sub, slotObj, slotId, blockId, alternationMeta =
 
 /**
  * Expande las asignaturas de la variante resuelta y sus franjas horarias en bloques
- * listos para layout/renderizado, evaluando horarios alternantes por semana del periodo.
+ * listos para layout/renderizado, evaluando semanas alternas (A/B o vacías),
+ * horarios alternantes por semana del periodo, días libres y ventana operativa.
  */
 export function expandScheduleBlocks(schedule, options = {}) {
   if (!schedule) return [];
@@ -750,8 +871,29 @@ export function expandScheduleBlocks(schedule, options = {}) {
     weekNumber = null,
     isoDate = null,
     weekStartDay = 0,
+    cycleWeek = null,
+    respectFreePeriods = false,
+    respectOperatingWindow = false,
     includeAllAlternating = false
   } = options || {};
+
+  if (isoDate && respectFreePeriods && isDateInRawFreePeriod(schedule, isoDate)) {
+    return [];
+  }
+
+  const altCfg = getScheduleAlternatingConfig(schedule);
+  const resolvedCycleWeek =
+    cycleWeek === 'A' || cycleWeek === 'B'
+      ? cycleWeek
+      : altCfg.enabled
+      ? getAlternatingWeekForDate(schedule, isoDate || getTodayIso(), weekStartDay)
+      : null;
+
+  if (!includeAllAlternating && altCfg.enabled && resolvedCycleWeek) {
+    if (isAlternatingWeekEmpty(schedule, resolvedCycleWeek)) {
+      return [];
+    }
+  }
 
   const resolvedVariant = resolveScheduleVariant(schedule, variantId);
   const subjectsList = hasScheduleVariants(schedule)
@@ -759,6 +901,17 @@ export function expandScheduleBlocks(schedule, options = {}) {
     : Array.isArray(schedule.subjects)
     ? schedule.subjects
     : null;
+
+  const opCfg = respectOperatingWindow ? getScheduleOperatingConfig(schedule) : null;
+  const applyOperatingFilter = (items) => {
+    if (!opCfg) return items;
+    return items.filter(
+      (b) =>
+        opCfg.days.includes(Number(b.dayOfWeek)) &&
+        b.endMin > opCfg.startMin &&
+        b.startMin < opCfg.endMin
+    );
+  };
 
   if (Array.isArray(subjectsList)) {
     const effectiveWeek =
@@ -774,6 +927,17 @@ export function expandScheduleBlocks(schedule, options = {}) {
       for (let sIdx = 0; sIdx < sub.slots.length; sIdx++) {
         const slot = sub.slots[sIdx];
         if (!slot) continue;
+        const slotCycle = slot.weekCycle === 'A' || slot.weekCycle === 'B' ? slot.weekCycle : 'all';
+        if (
+          !includeAllAlternating &&
+          altCfg.enabled &&
+          resolvedCycleWeek &&
+          slotCycle !== 'all' &&
+          slotCycle !== resolvedCycleWeek
+        ) {
+          continue;
+        }
+
         const slotId = String(slot.id || `${sub.id}-slot-${sIdx}`);
         const alt = slot.alternation;
 
@@ -789,13 +953,15 @@ export function expandScheduleBlocks(schedule, options = {}) {
             dayOfWeek: Math.max(0, Math.min(6, Number(slot.dayOfWeek) || 0)),
             startMin: Math.max(0, Math.min(1410, Number(slot.startMin) || 480)),
             endMin: Math.max(30, Math.min(1440, Number(slot.endMin) || 540)),
-            room: typeof slot.room === 'string' ? slot.room.trim() : ''
+            room: typeof slot.room === 'string' ? slot.room.trim() : '',
+            weekCycle: slotCycle
           };
           const secondarySlot = {
             dayOfWeek: Math.max(0, Math.min(6, Number(alt.secondary.dayOfWeek) || 0)),
             startMin: Math.max(0, Math.min(1410, Number(alt.secondary.startMin) || 480)),
             endMin: Math.max(30, Math.min(1440, Number(alt.secondary.endMin) || 540)),
-            room: typeof alt.secondary.room === 'string' ? alt.secondary.room.trim() : ''
+            room: typeof alt.secondary.room === 'string' ? alt.secondary.room.trim() : '',
+            weekCycle: slotCycle
           };
 
           const metaBase = {
@@ -851,32 +1017,275 @@ export function expandScheduleBlocks(schedule, options = {}) {
             );
           }
         } else {
-          expanded.push(buildExpandedBlockItem(sub, slot, slotId, slotId, null));
+          expanded.push(buildExpandedBlockItem(sub, { ...slot, weekCycle: slotCycle }, slotId, slotId, null));
         }
       }
     }
-    return expanded;
+    return applyOperatingFilter(expanded);
   }
 
   const legacy = Array.isArray(schedule.blocks) ? schedule.blocks : [];
-  return legacy.map((blk, idx) => {
-    const id = String(blk.id || `blk-${idx}`);
+  const legacyExpanded = legacy
+    .filter((blk) => {
+      if (!blk) return false;
+      const bCycle = blk.weekCycle === 'A' || blk.weekCycle === 'B' ? blk.weekCycle : 'all';
+      if (
+        !includeAllAlternating &&
+        altCfg.enabled &&
+        resolvedCycleWeek &&
+        bCycle !== 'all' &&
+        bCycle !== resolvedCycleWeek
+      ) {
+        return false;
+      }
+      return true;
+    })
+    .map((blk, idx) => {
+      const id = String(blk.id || `blk-${idx}`);
+      const bCycle = blk.weekCycle === 'A' || blk.weekCycle === 'B' ? blk.weekCycle : 'all';
+      return {
+        id,
+        slotId: String(blk.slotId || id),
+        subjectId: String(blk.subjectId || id),
+        dayOfWeek: Math.max(0, Math.min(6, Number(blk.dayOfWeek) || 0)),
+        startMin: Math.max(0, Math.min(1410, Number(blk.startMin) || 480)),
+        endMin: Math.max(30, Math.min(1440, Number(blk.endMin) || 540)),
+        title: String(blk.title || 'Bloque').trim() || 'Bloque',
+        group: typeof blk.group === 'string' ? blk.group.trim() : '',
+        room: typeof blk.room === 'string' ? blk.room.trim() : '',
+        details: typeof blk.details === 'string' ? blk.details.trim() : '',
+        color: blk.color || '#0084B4',
+        weekCycle: bCycle,
+        subject: null,
+        alternation: null
+      };
+    });
+  return applyOperatingFilter(legacyExpanded);
+}
+
+/**
+ * Formatea exactamente el texto de próxima clase cuando el horario está fuera de operación:
+ * - Al día siguiente -> "primera clase mañana"
+ * - Misma semana -> "primera clase en {n} días"
+ * - Próxima semana -> "primera clase el {día} de la próxima semana"
+ * - Más allá en el mismo año -> "primera clase el {día} {n} de {mes}"
+ * - Año diferente -> "primera clase el {día} {n} de {mes} de {año}"
+ */
+export function formatNextClassOutOfOperationLabel(todayIso, targetIso, weekStartDay = 0) {
+  const todayParsed = parseIsoDate(todayIso);
+  const targetParsed = parseIsoDate(targetIso);
+  if (!todayParsed || !targetParsed) return '';
+
+  const diffDays = daysBetweenIso(todayIso, targetIso);
+  if (diffDays <= 0) return '';
+  if (diffDays === 1) return 'primera clase mañana';
+
+  const todayOffset = getDayOffsetFromWeekStart(
+    todayParsed.year,
+    todayParsed.month,
+    todayParsed.day,
+    weekStartDay
+  );
+  const targetOffset = getDayOffsetFromWeekStart(
+    targetParsed.year,
+    targetParsed.month,
+    targetParsed.day,
+    weekStartDay
+  );
+  const todayWeekStart = shiftIsoDate(todayIso, -todayOffset);
+  const targetWeekStart = shiftIsoDate(targetIso, -targetOffset);
+  const weekDiff = Math.round(daysBetweenIso(todayWeekStart, targetWeekStart) / 7);
+
+  if (weekDiff === 0) {
+    return `primera clase en ${diffDays} días`;
+  }
+
+  const dow = getMondayDayOfWeek(targetParsed.year, targetParsed.month, targetParsed.day);
+  const dayName = (WEEKDAY_LABELS_LONG[dow] || '').toLowerCase();
+  const monthName = MONTH_NAMES_ES[targetParsed.month - 1] || '';
+
+  if (weekDiff === 1) {
+    return `primera clase el ${dayName} de la próxima semana`;
+  }
+
+  if (targetParsed.year === todayParsed.year) {
+    return `primera clase el ${dayName} ${targetParsed.day} de ${monthName}`;
+  }
+
+  return `primera clase el ${dayName} ${targetParsed.day} de ${monthName} de ${targetParsed.year}`;
+}
+
+/**
+ * Resolución unificada del estado en vivo de un horario fijo cruzando en orden:
+ * (1) vigencia de horas/días operativos,
+ * (2) periodos libres nombrados,
+ * (3) ciclo de semanas alternas (activa vs. vacía).
+ */
+export function resolveScheduleLiveState(
+  schedule,
+  { variantId = null, now = new Date(), weekStartDay = 0 } = {}
+) {
+  const todayIso = getTodayIso(now);
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+  const operatingConfig = getScheduleOperatingConfig(schedule);
+  const alternatingConfig = getScheduleAlternatingConfig(schedule);
+
+  if (!schedule) {
     return {
-      id,
-      slotId: String(blk.slotId || id),
-      subjectId: String(blk.subjectId || id),
-      dayOfWeek: Math.max(0, Math.min(6, Number(blk.dayOfWeek) || 0)),
-      startMin: Math.max(0, Math.min(1410, Number(blk.startMin) || 480)),
-      endMin: Math.max(30, Math.min(1440, Number(blk.endMin) || 540)),
-      title: String(blk.title || 'Bloque').trim() || 'Bloque',
-      group: typeof blk.group === 'string' ? blk.group.trim() : '',
-      room: typeof blk.room === 'string' ? blk.room.trim() : '',
-      details: typeof blk.details === 'string' ? blk.details.trim() : '',
-      color: blk.color || '#0084B4',
-      subject: null,
-      alternation: null
+      status: 'none',
+      inOperation: false,
+      outOfOperationReason: 'none',
+      operatingConfig,
+      alternatingConfig,
+      activeFreePeriod: null,
+      currentCycleWeek: null,
+      isEmptyAlternatingWeek: false,
+      currentClass: null,
+      nextClass: null,
+      nextClassLabel: '',
+      daysUntilStart: 0
     };
-  });
+  }
+
+  const { startDate, endDate } = resolveScheduleRange(schedule, weekStartDay);
+  if (!startDate || !endDate || startDate > endDate || todayIso < startDate || todayIso > endDate) {
+    const isUpcoming = Boolean(startDate && todayIso < startDate);
+    return {
+      status: isUpcoming ? 'upcoming' : 'past',
+      inOperation: false,
+      outOfOperationReason: isUpcoming ? 'upcoming' : 'past',
+      operatingConfig,
+      alternatingConfig,
+      activeFreePeriod: null,
+      currentCycleWeek: null,
+      isEmptyAlternatingWeek: false,
+      currentClass: null,
+      nextClass: null,
+      nextClassLabel: '',
+      daysUntilStart: isUpcoming ? Math.max(1, daysBetweenIso(todayIso, startDate)) : 0
+    };
+  }
+
+  const todayParsed = parseIsoDate(todayIso);
+  const todayDow = todayParsed
+    ? getMondayDayOfWeek(todayParsed.year, todayParsed.month, todayParsed.day)
+    : 0;
+
+  // 1. Vigencia de días y horas de operación
+  const isOperatingDay = operatingConfig.days.includes(todayDow);
+  const isOperatingTime =
+    nowMinutes >= operatingConfig.startMin && nowMinutes < operatingConfig.endMin;
+
+  // 2. Periodos libres nombrados (solo aplica dentro del periodo general)
+  const activeFreePeriod = getActiveFreePeriod(schedule, todayIso, weekStartDay);
+
+  // 3. Ciclo de semanas alternas (Semana A / B)
+  const currentCycleWeek = alternatingConfig.enabled
+    ? getAlternatingWeekForDate(schedule, todayIso, weekStartDay)
+    : null;
+  const isEmptyAlternatingWeek = alternatingConfig.enabled
+    ? isAlternatingWeekEmpty(schedule, currentCycleWeek)
+    : false;
+
+  const todayBlocks =
+    isOperatingDay && !activeFreePeriod && !isEmptyAlternatingWeek
+      ? expandScheduleBlocks(schedule, {
+          variantId,
+          isoDate: todayIso,
+          weekStartDay,
+          respectFreePeriods: true,
+          respectOperatingWindow: true
+        })
+          .filter((blk) => Number(blk.dayOfWeek) === todayDow)
+          .sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin)
+      : [];
+
+  const inOperation =
+    isOperatingDay && isOperatingTime && !activeFreePeriod && !isEmptyAlternatingWeek;
+
+  let currentClass = null;
+  let nextClassToday = null;
+
+  if (todayBlocks.length > 0 && nowMinutes < operatingConfig.endMin) {
+    if (inOperation) {
+      currentClass =
+        todayBlocks.find((blk) => blk.startMin <= nowMinutes && nowMinutes < blk.endMin) || null;
+      nextClassToday = todayBlocks.find((blk) => blk.startMin > nowMinutes) || null;
+    } else if (nowMinutes < operatingConfig.startMin) {
+      nextClassToday = todayBlocks[0] || null;
+    }
+  }
+
+  let nextClass = nextClassToday
+    ? { ...nextClassToday, date: todayIso, dayOffset: 0 }
+    : null;
+
+  if (!nextClass) {
+    const maxScanDays = Math.min(180, Math.max(1, daysBetweenIso(todayIso, endDate)));
+    for (let offset = 1; offset <= maxScanDays; offset++) {
+      const targetIso = shiftIsoDate(todayIso, offset);
+      if (targetIso > endDate) break;
+      const p = parseIsoDate(targetIso);
+      if (!p) continue;
+      const dow = getMondayDayOfWeek(p.year, p.month, p.day);
+      if (!operatingConfig.days.includes(dow)) continue;
+      if (isDateInRawFreePeriod(schedule, targetIso)) continue;
+
+      const dayBlocks = expandScheduleBlocks(schedule, {
+        variantId,
+        isoDate: targetIso,
+        weekStartDay,
+        respectFreePeriods: true,
+        respectOperatingWindow: true
+      })
+        .filter((blk) => Number(blk.dayOfWeek) === dow)
+        .sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
+
+      if (dayBlocks.length > 0) {
+        nextClass = {
+          ...dayBlocks[0],
+          date: targetIso,
+          dayOffset: offset
+        };
+        break;
+      }
+    }
+  }
+
+  let outOfOperationReason = null;
+  if (activeFreePeriod) {
+    outOfOperationReason = 'free_period';
+  } else if (!isOperatingDay) {
+    outOfOperationReason = 'non_operating_day';
+  } else if (isEmptyAlternatingWeek) {
+    outOfOperationReason = 'empty_alternating_week';
+  } else if (!isOperatingTime) {
+    outOfOperationReason = 'outside_hours';
+  }
+
+  let nextClassLabel = '';
+  if (!inOperation && nextClass) {
+    if (nextClass.dayOffset === 0) {
+      nextClassLabel = `primera clase hoy a las ${formatMinutesTo12h(nextClass.startMin)}`;
+    } else {
+      nextClassLabel = formatNextClassOutOfOperationLabel(todayIso, nextClass.date, weekStartDay);
+    }
+  }
+
+  return {
+    status: 'active',
+    inOperation,
+    outOfOperationReason,
+    operatingConfig,
+    alternatingConfig,
+    activeFreePeriod,
+    currentCycleWeek,
+    isEmptyAlternatingWeek,
+    currentClass,
+    nextClass,
+    nextClassLabel,
+    daysUntilStart: 0
+  };
 }
 
 /**
@@ -938,9 +1347,12 @@ export function buildCalendarScheduleLayout(weeks = [], schedules = [], weekStar
   const grid = weeks.map((weekDays) =>
     (weekDays || []).map((cell) => {
       const active = getActiveSchedulesForDate(schedules, cell.iso, weekStartDay).find((sch) =>
-        expandScheduleBlocks(sch, { isoDate: cell.iso, weekStartDay }).some(
-          (b) => Number(b.dayOfWeek) === cell.dayOfWeek
-        )
+        expandScheduleBlocks(sch, {
+          isoDate: cell.iso,
+          weekStartDay,
+          respectFreePeriods: true,
+          respectOperatingWindow: true
+        }).some((b) => Number(b.dayOfWeek) === cell.dayOfWeek)
       );
       return active || null;
     })

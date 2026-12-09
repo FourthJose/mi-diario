@@ -1,0 +1,137 @@
+\documentclass[10.5pt,letterpaper]{article}
+
+\usepackage[top=22mm,bottom=20mm,left=17mm,right=17mm,headheight=14pt,headsep=8mm,footskip=10mm]{geometry}
+\usepackage{fontspec}
+\usepackage[spanish]{babel}
+\usepackage{xcolor}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage[most]{tcolorbox}
+\usepackage{enumitem}
+\usepackage{tabularx}
+\usepackage{needspace}
+\usepackage[hidelinks]{hyperref}
+
+% Fuente equivalente a Twitter 2010 ('Helvetica Neue', Helvetica, Arial)
+\setmainfont{Liberation Sans}[
+  BoldFont = Liberation Sans Bold,
+  ItalicFont = Liberation Sans Italic,
+  BoldItalicFont = Liberation Sans Bold Italic
+]
+
+% Paleta oficial Twitter 2010 extraída de src/index.css
+\definecolor{twSky}{HTML}{C0DEED}
+\definecolor{twSkyDark}{HTML}{8EC1DA}
+\definecolor{twSkyLight}{HTML}{E4F1F8}
+\definecolor{twBlue}{HTML}{0084B4}
+\definecolor{twBlueBright}{HTML}{24AEE8}
+\definecolor{twBlueDeep}{HTML}{056DA1}
+\definecolor{twTopbar}{HTML}{2A2A2A}
+\definecolor{twCardBorder}{HTML}{B6CFDD}
+\definecolor{twPanelBg}{HTML}{EDF6FA}
+\definecolor{twSubbarBg}{HTML}{F4FAFD}
+\definecolor{twText}{HTML}{333333}
+\definecolor{twTitle}{HTML}{222222}
+\definecolor{twMuted}{HTML}{667788}
+\definecolor{twGoldBg}{HTML}{FFF8DF}
+\definecolor{twGoldBorder}{HTML}{E5CE82}
+\definecolor{twGoldText}{HTML}{7A5908}
+
+\color{twText}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\setlist[itemize]{leftmargin=14pt,topsep=3pt,itemsep=2pt,parsep=0pt}
+\setlist[enumerate]{leftmargin=16pt,topsep=3pt,itemsep=2pt,parsep=0pt}
+
+% Estilo 1: Portada limpia sin cabeceras ni pies
+\fancypagestyle{cover}{%
+  \fancyhf{}%
+  \renewcommand{\headrulewidth}{0pt}%
+  \renewcommand{\footrulewidth}{0pt}%
+}
+
+% Estilo 2: Páginas interiores estilo panel retro Twitter 2010
+\fancypagestyle{diary}{%
+  \fancyhf{}%
+  \fancyhead[L]{\small\bfseries\color{twBlue}Mi diario \textcolor{twMuted}{\footnotesize\normalfont · Archivo personal}}%
+  \fancyhead[R]{\footnotesize\bfseries\color{twMuted}\leftmark}%
+  \fancyfoot[L]{\footnotesize\color{twMuted}Exportación oficial · Estética Twitter 2010}%
+  \fancyfoot[R]{\footnotesize\bfseries\color{twMuted}Página \thepage\ de \pageref{LastPage}}%
+  \renewcommand{\headrulewidth}{0.7pt}%
+  \renewcommand{\headrule}{\hbox to\headwidth{\color{twCardBorder}\leaders\hrule height \headrulewidth\hfill}}%
+  \renewcommand{\footrulewidth}{0.6pt}%
+  \renewcommand{\footrule}{\hbox to\headwidth{\color{twCardBorder}\leaders\hrule height \footrulewidth\hfill}}%
+}
+
+\pagestyle{diary}
+
+% Cabecera de sección estilo .tw-panel-header
+\newcommand{\twSectionHeader}[3]{%
+  \Needspace{42mm}%
+  \markboth{#1}{#1}%
+  \begin{tcolorbox}[
+    enhanced,
+    colback=twSkyLight,
+    colframe=twCardBorder,
+    boxrule=0.8pt,
+    arc=3pt,
+    left=10pt,right=10pt,top=8pt,bottom=8pt,
+    before skip=10pt,after skip=8pt,
+    borderline north={1.6pt}{0pt}{twBlue}
+  ]
+    {\large\bfseries\color{twTitle}#1}%
+    \hfill
+    {\footnotesize\bfseries\color{twBlueDeep}#3}%
+    \if\relax\detokenize{#2}\relax\else
+      \par\vspace{2pt}%
+      {\small\color{twMuted}#2}%
+    \fi
+  \end{tcolorbox}%
+}
+
+% Tarjeta de entrada estilo .tw-card
+\newtcolorbox{twCard}[2]{%
+  enhanced,
+  breakable,
+  colback=white,
+  colframe=twCardBorder,
+  boxrule=0.65pt,
+  arc=3pt,
+  left=9pt,right=9pt,top=6pt,bottom=7pt,
+  before skip=4pt,after skip=6pt,
+  attach boxed title to top left={yshift=-0.5pt,xshift=0pt},
+  colbacktitle=twSubbarBg,
+  coltitle=twTitle,
+  boxed title style={
+    frame hidden,
+    borderline south={0.6pt}{0pt}{twCardBorder},
+    arc=2pt,
+    left=8pt,right=8pt,top=4pt,bottom=4pt
+  },
+  title={\small\bfseries #1\if\relax\detokenize{#2}\relax\else\hspace{6pt}{\footnotesize\normalfont\color{twMuted}#2}\fi}
+}
+
+% Bloque de cita / destacado
+\newcommand{\twQuote}[1]{%
+  \begin{tcolorbox}[
+    enhanced,
+    breakable,
+    colback=twPanelBg,
+    colframe=twSkyDark,
+    boxrule=0pt,
+    borderline west={2.4pt}{0pt}{twBlue},
+    arc=1pt,
+    left=8pt,right=8pt,top=5pt,bottom=5pt,
+    before skip=4pt,after skip=4pt
+  ]
+    \small\itshape\color{twText}#1
+  \end{tcolorbox}%
+}
+
+\newcommand{\twRule}{%
+  \par\vspace{3pt}{\color{twCardBorder}\hrule height 0.5pt}\vspace{4pt}%
+}
+
+\begin{document}
+%%CONTENIDO_DIARIO%%
+\end{document}
