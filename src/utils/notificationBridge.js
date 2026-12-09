@@ -80,14 +80,18 @@ export function buildUpcomingAgendaNotifications({
         if (byKey.has(key)) continue;
 
         const sub = formatBlockSubtitle(blk);
+        const isUncertain = blk.alternation?.mode === 'overlap';
+        const timeRange = `${formatMinutesTo12h(blk.startMin)} – ${formatMinutesTo12h(blk.endMin)}`;
         byKey.set(key, {
           id: hashKeyToPositiveInt(key),
           key,
           triggerAtMs,
-          title: `En 20 min: ${blk.title}`,
-          body: `${formatMinutesTo12h(blk.startMin)} – ${formatMinutesTo12h(blk.endMin)}${
-            sub ? ` · ${sub}` : ''
-          }`
+          title: isUncertain
+            ? `En 20 min quizá tengas: ${blk.title}`
+            : `En 20 min: ${blk.title}`,
+          body: isUncertain
+            ? `Puede que tengas esta clase · ${timeRange}${sub ? ` · ${sub}` : ''}`
+            : `${timeRange}${sub ? ` · ${sub}` : ''}`
         });
       }
     }

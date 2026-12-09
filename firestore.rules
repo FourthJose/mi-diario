@@ -44,6 +44,14 @@ service cloud.firestore {
       return isOwner() || (isAdmin() && myUser().canEditDiary == true && myUser().canGrantEditDiary == true);
     }
 
+    function canExportPdf() {
+      return isOwner() || (isApproved() && myUser().canExportPdf == true);
+    }
+
+    function canDelegateExportPdf() {
+      return isOwner() || (isAdmin() && myUser().canExportPdf == true);
+    }
+
     function isDiaryCollection(col) {
       return col in [
         'ratings',
@@ -121,6 +129,7 @@ service cloud.firestore {
           && request.resource.data.approved == true
           && request.resource.data.canEditDiary == true
           && request.resource.data.canGrantEditDiary == true
+          && (!('canExportPdf' in request.resource.data) || request.resource.data.canExportPdf == true)
         ) || (
           request.resource.data.uid == uid
           && request.auth.token.email is string
@@ -132,6 +141,7 @@ service cloud.firestore {
           && request.resource.data.approved == false
           && request.resource.data.canEditDiary == false
           && request.resource.data.canGrantEditDiary == false
+          && (!('canExportPdf' in request.resource.data) || request.resource.data.canExportPdf == false)
           && request.resource.data.lastUsernameChangeAt == null
           && request.resource.data.activeSessions is list
           && request.resource.data.activeSessions.size() <= 1
@@ -149,6 +159,7 @@ service cloud.firestore {
               && request.resource.data.approved == true
               && request.resource.data.canEditDiary == true
               && request.resource.data.canGrantEditDiary == true
+              && (!('canExportPdf' in request.resource.data) || request.resource.data.canExportPdf == true)
             )
           )
         )
@@ -202,7 +213,7 @@ service cloud.firestore {
           )
         )
         ||
-        // 3. Un Admin gestionando a un usuario normal (aprobar / revocar / delegar canEditDiary si tiene ambas flags)
+        // 3. Un Admin gestionando a un usuario normal (aprobar / revocar / delegar canEditDiary o canExportPdf)
         (
           isAdmin()
           && uid != request.auth.uid
@@ -211,7 +222,7 @@ service cloud.firestore {
           && request.resource.data.hierarchy == null
           && request.resource.data.canGrantEditDiary == false
           && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['approved', 'canEditDiary', 'activeSessions', 'updatedAt'])
+            .hasOnly(['approved', 'canEditDiary', 'canExportPdf', 'activeSessions', 'updatedAt'])
           && (
             request.resource.data.activeSessions == resource.data.activeSessions
             || request.resource.data.activeSessions is list
@@ -220,6 +231,11 @@ service cloud.firestore {
             request.resource.data.canEditDiary == resource.data.canEditDiary
             || (request.resource.data.approved == false && request.resource.data.canEditDiary == false)
             || canDelegateEditDiary()
+          )
+          && (
+            request.resource.data.get('canExportPdf', false) == resource.data.get('canExportPdf', false)
+            || (request.resource.data.approved == false && request.resource.data.get('canExportPdf', false) == false)
+            || canDelegateExportPdf()
           )
         )
         ||
@@ -236,10 +252,14 @@ service cloud.firestore {
           && request.resource.data.hierarchy > myUser().hierarchy
           && request.resource.data.canGrantEditDiary == resource.data.canGrantEditDiary
           && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly(['hierarchy', 'canEditDiary', 'updatedAt'])
+            .hasOnly(['hierarchy', 'canEditDiary', 'canExportPdf', 'updatedAt'])
           && (
             request.resource.data.canEditDiary == resource.data.canEditDiary
             || canDelegateEditDiary()
+          )
+          && (
+            request.resource.data.get('canExportPdf', false) == resource.data.get('canExportPdf', false)
+            || canDelegateExportPdf()
           )
         )
       );

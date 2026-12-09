@@ -97,6 +97,35 @@ function wrapLines(ctx, text, maxWidth, maxLines = 2) {
   return lines;
 }
 
+function doesTextFitInLines(ctx, text, maxWidth, maxLines = 1) {
+  const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  if (maxLines <= 1) {
+    return ctx.measureText(words.join(' ')).width <= maxWidth;
+  }
+  const lines = [];
+  let current = '';
+  for (let i = 0; i < words.length; i++) {
+    const candidate = current ? `${current} ${words[i]}` : words[i];
+    if (ctx.measureText(candidate).width <= maxWidth) {
+      current = candidate;
+    } else {
+      if (!current) {
+        return false;
+      }
+      lines.push(current);
+      if (lines.length >= maxLines) {
+        return false;
+      }
+      current = words[i];
+      if (ctx.measureText(current).width > maxWidth) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 function slugifyFileName(name) {
   const clean = String(name || 'horario')
     .normalize('NFD')
@@ -122,14 +151,13 @@ function triggerDownload(url, fileName) {
  */
 export async function exportScheduleToPng(
   schedule,
-  { weekStartDay = 0, variantId = null, weekNumber = null, cycleWeek = null } = {}
+  { weekStartDay = 0, variantId = null, weekNumber = null } = {}
 ) {
   const variantInfo = resolveScheduleVariant(schedule, variantId);
   const opConfig = getScheduleOperatingConfig(schedule);
   const blocks = expandScheduleBlocks(schedule, {
     variantId: variantInfo.variantId || null,
     weekNumber,
-    cycleWeek,
     weekStartDay,
     respectOperatingWindow: true
   });
@@ -152,7 +180,7 @@ export async function exportScheduleToPng(
     return { exported: false, reason: 'empty' };
   }
 
-  const range = computeAutoFitTimeRange(blocks);
+  const range = computeAutoFitTimeRange(blocks, { minSpan: 120 });
   const totalMinutes = Math.max(60, range.endMin - range.startMin);
   const totalSlots = Math.max(2, Math.round(totalMinutes / 30));
 
@@ -552,7 +580,12 @@ export async function exportScheduleToPng(
       let cursorY = by + padY;
       ctx.font = `700 12px ${fontFamily}`;
       const maxTitleLines = bh >= 64 ? 2 : 1;
-      const titleLines = wrapLines(ctx, blk.title, innerW, maxTitleLines);
+      const titleMaxW = blk.alternation && bw >= 44 ? Math.max(8, innerW - 12) : innerW;
+      const displayTitle =
+        blk.shortTitle && !doesTextFitInLines(ctx, blk.title, titleMaxW, maxTitleLines)
+          ? blk.shortTitle
+          : blk.title;
+      const titleLines = wrapLines(ctx, displayTitle, titleMaxW, maxTitleLines);
       const embossShadow = light ? 'rgba(255, 255, 255, 0.55)' : 'rgba(0, 0, 0, 0.34)';
       const embossDy = light ? 1 : -1;
       for (const line of titleLines) {
@@ -605,11 +638,15 @@ export async function exportScheduleToPng(
       if (blk.alternation && bw >= 44) {
         ctx.save();
         ctx.globalAlpha = 0.72;
-        ctx.font = `700 9.5px ${fontFamily}`;
+        ctx.font = `700 ${blk.alternation.mode === 'overlap' ? '12.5px' : '9.5px'} ${fontFamily}`;
         ctx.fillStyle = textColor;
         ctx.textAlign = 'right';
         ctx.textBaseline = 'top';
-        ctx.fillText('⇄', bx + bw - 5, by + padY);
+        ctx.fillText(
+          blk.alternation.mode === 'overlap' ? '?' : '⇄',
+          bx + bw - 5,
+          by + padY
+        );
         ctx.restore();
       }
 

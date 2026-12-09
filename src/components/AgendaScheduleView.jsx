@@ -18,7 +18,6 @@ import {
   CalendarClock,
   ArrowLeftRight,
   CalendarRange,
-  Layers,
   GitBranch,
   Check,
   GripVertical,
@@ -27,6 +26,7 @@ import {
 import { isLightColor } from '../utils/constants';
 import {
   MAX_SCHEDULE_VARIANTS,
+  computeAutoFitTimeRange,
   computeOverlapLayout,
   expandScheduleBlocks,
   formatAlternationSummary,
@@ -38,17 +38,14 @@ import {
   formatMinutesTo12h,
   formatScheduleRangeLabel,
   getActiveSchedulesForDate,
-  getAlternatingWeekForDate,
   getDefaultWeekNumberForSchedule,
   getOrderedWeekdays,
-  getScheduleAlternatingConfig,
   getScheduleFreePeriods,
   getScheduleOperatingConfig,
   getSchedulePeriodWeeks,
   getTodayIso,
   getUpcomingSchedulesCluster,
   hasScheduleVariants,
-  isAlternatingWeekEmpty,
   resolveScheduleLiveState,
   resolveScheduleRange,
   resolveScheduleVariant,
@@ -57,6 +54,7 @@ import {
 } from '../utils/agenda';
 import { ScheduleFreePeriodsModal } from './AgendaModals';
 import { exportScheduleToPng } from '../utils/scheduleExport';
+import ResponsiveSubjectTitle from './ResponsiveSubjectTitle';
 
 export default function AgendaScheduleView({
   schedules = [],
@@ -75,7 +73,6 @@ export default function AgendaScheduleView({
   onSetDefaultVariant,
   onReorderVariants,
   onMoveBlock,
-  onToggleAlternatingWeekEmpty,
   onAddBlock,
   onEditBlock,
   onViewBlockDetail,
@@ -193,30 +190,9 @@ export default function AgendaScheduleView({
     () => getScheduleOperatingConfig(displayedSchedule),
     [displayedSchedule]
   );
-  const alternatingConfig = useMemo(
-    () => getScheduleAlternatingConfig(displayedSchedule),
-    [displayedSchedule]
-  );
   const configuredFreePeriods = useMemo(
     () => getScheduleFreePeriods(displayedSchedule),
     [displayedSchedule]
-  );
-  const todayCycleWeek = useMemo(
-    () =>
-      alternatingConfig.enabled
-        ? getAlternatingWeekForDate(displayedSchedule, todayIso, weekStartDay)
-        : 'A',
-    [alternatingConfig.enabled, displayedSchedule, todayIso, weekStartDay]
-  );
-  const [selectedCycleWeek, setSelectedCycleWeek] = useState(todayCycleWeek);
-
-  useEffect(() => {
-    setSelectedCycleWeek(todayCycleWeek);
-  }, [displayedSchedule?.id, todayCycleWeek]);
-
-  const effectiveCycleWeek = alternatingConfig.enabled ? selectedCycleWeek : null;
-  const isViewedCycleEmpty = Boolean(
-    alternatingConfig.enabled && isAlternatingWeekEmpty(displayedSchedule, effectiveCycleWeek)
   );
 
   const visibleDays = useMemo(() => {
@@ -282,7 +258,6 @@ export default function AgendaScheduleView({
       expandScheduleBlocks(displayedSchedule, {
         variantId: variantInfo.variantId || null,
         weekNumber: selectedWeekNumber,
-        cycleWeek: effectiveCycleWeek,
         weekStartDay,
         respectOperatingWindow: !editMode
       }),
@@ -290,7 +265,6 @@ export default function AgendaScheduleView({
       displayedSchedule,
       variantInfo.variantId,
       selectedWeekNumber,
-      effectiveCycleWeek,
       weekStartDay,
       editMode
     ]
@@ -298,20 +272,14 @@ export default function AgendaScheduleView({
 
   const autoRange = useMemo(() => {
     if (!displayedSchedule) return { startMin: 360, endMin: 1080 };
-    let startMin = operatingConfig.startMin;
-    let endMin = operatingConfig.endMin;
-    if (editMode) {
-      for (const blk of displayedBlocks) {
-        if (blk.startMin < startMin) {
-          startMin = Math.max(0, Math.floor(blk.startMin / 30) * 30);
-        }
-        if (blk.endMin > endMin) {
-          endMin = Math.min(1440, Math.ceil(blk.endMin / 30) * 30);
-        }
+    return computeAutoFitTimeRange(displayedBlocks, {
+      minSpan: 120,
+      emptyRange: {
+        startMin: operatingConfig.startMin,
+        endMin: operatingConfig.endMin
       }
-    }
-    return { startMin, endMin };
-  }, [displayedSchedule, operatingConfig.startMin, operatingConfig.endMin, editMode, displayedBlocks]);
+    });
+  }, [displayedSchedule, displayedBlocks, operatingConfig.startMin, operatingConfig.endMin]);
 
   const [manualRange, setManualRange] = useState(null);
   const [bodyHeightPx, setBodyHeightPx] = useState(420);
@@ -325,6 +293,8 @@ export default function AgendaScheduleView({
   const suppressClickUntilRef = useRef(0);
   const visibleDaysRef = useRef(visibleDays);
   visibleDaysRef.current = visibleDays;
+  const operatingConfigRef = useRef(operatingConfig);
+  operatingConfigRef.current = operatingConfig;
   const visibleRangeRef = useRef(null);
   const onMoveBlockRef = useRef(onMoveBlock);
   onMoveBlockRef.current = onMoveBlock;
@@ -380,13 +350,27 @@ export default function AgendaScheduleView({
     const topPx = clientY - session.grabOffsetPx - rect.top;
     const rawMin = vRange.startMin + (topPx / rect.height) * vSpan;
     const snappedStart = Math.round(rawMin / 30) * 30;
-    const minAllowed = Math.max(0, vRange.startMin);
-    const maxAllowed = Math.max(
-      minAllowed,
-      Math.min(1440 - session.durationMin, vRange.endMin - session.durationMin)
-    );
-    const targetStartMin = Math.max(minAllowed, Math.min(maxAllowed, snappedStart));
-    const targetEndMin = Math.min(1440, targetStartMin + session.durationMin);
+    const opCfg = operatingConfigRef.current;
+    const opStart = Math.max(0, Number(opCfg?.startMin ?? 360));
+    const opEnd = Math.min(1440, Math.max(opStart + 30, Number(opCfg?.endMin ?? 1080)));
+
+    let targetStartMin;
+    let targetEndMin;
+    if (opEnd - opStart < session.durationMin) {
+      targetStartMin = opStart;
+      targetEndMin = opEnd;
+    } else {
+      const minAllowed = Math.max(
+        opStart,
+        Math.min(vRange.startMin, opEnd - session.durationMin)
+      );
+      const maxAllowed = Math.max(
+        minAllowed,
+        Math.min(opEnd - session.durationMin, Math.max(vRange.endMin - session.durationMin, opStart))
+      );
+      targetStartMin = Math.max(minAllowed, Math.min(maxAllowed, snappedStart));
+      targetEndMin = Math.min(opEnd, targetStartMin + session.durationMin);
+    }
 
     return {
       blockId: session.block.id,
@@ -611,8 +595,7 @@ export default function AgendaScheduleView({
       const res = await exportScheduleToPng(displayedSchedule, {
         weekStartDay,
         variantId: variantInfo.variantId || null,
-        weekNumber: selectedWeekNumber,
-        cycleWeek: effectiveCycleWeek
+        weekNumber: selectedWeekNumber
       });
       if (!res?.exported) {
         onShowToast?.('Este horario no tiene días con bloques para exportar.', 'error');
@@ -751,9 +734,7 @@ export default function AgendaScheduleView({
                     <Clock size={14} className="shrink-0 text-[#0084B4] mt-0.5 sm:mt-0" />
                     <span>
                       <strong>
-                        {liveState.outOfOperationReason === 'empty_alternating_week'
-                          ? `Semana ${liveState.currentCycleWeek} libre (sin clases)`
-                          : liveState.outOfOperationReason === 'non_operating_day'
+                        {liveState.outOfOperationReason === 'non_operating_day'
                           ? 'Día fuera de operación'
                           : 'Fuera de la franja horaria operativa'}
                         :
@@ -833,34 +814,6 @@ export default function AgendaScheduleView({
                         </button>
                       );
                     })}
-                  </div>
-                )}
-
-                {alternatingConfig.enabled && (
-                  <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#D8E6EE]">
-                    <span className="text-[11px] font-bold text-[#667788]">
-                      Ciclo semanal:
-                    </span>
-                    <div className="tw-segmented">
-                      {['A', 'B'].map((wk, idx) => {
-                        const isSelWk = effectiveCycleWeek === wk;
-                        const isWkEmpty = isAlternatingWeekEmpty(displayedSchedule, wk);
-                        const isWkToday = todayCycleWeek === wk;
-                        return (
-                          <button
-                            key={wk}
-                            type="button"
-                            onClick={() => setSelectedCycleWeek(wk)}
-                            className={`px-2.5 py-0.5 text-[11px] font-bold cursor-pointer ${
-                              idx > 0 ? 'border-l border-[#B8C4CC]' : ''
-                            } ${isSelWk ? 'tw-seg-btn-active' : 'tw-seg-btn'}`}
-                          >
-                            {isWkToday ? '● ' : ''}Semana {wk}
-                            {isWkEmpty ? ' (Vacía)' : ''}
-                          </button>
-                        );
-                      })}
-                    </div>
                   </div>
                 )}
               </div>
@@ -962,15 +915,18 @@ export default function AgendaScheduleView({
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        const defaultStart =
+                          operatingConfig.endMin - operatingConfig.startMin >= 120
+                            ? operatingConfig.startMin + 60
+                            : operatingConfig.startMin;
                         onAddBlock(
                           displayedSchedule,
                           visibleDays[0]?.dayOfWeek ?? orderedDays[0]?.dayOfWeek ?? 0,
-                          operatingConfig.startMin + 60,
-                          variantInfo.variantId,
-                          effectiveCycleWeek
-                        )
-                      }
+                          defaultStart,
+                          variantInfo.variantId
+                        );
+                      }}
                       className="tw-btn-primary inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold cursor-pointer"
                     >
                       <Plus size={12} />
@@ -1132,66 +1088,12 @@ export default function AgendaScheduleView({
                   </div>
                 )}
 
-                {alternatingConfig.enabled && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E2ECF2]">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[11px] font-bold text-[#667788]">
-                        Editando ciclo:
-                      </span>
-                      <div className="tw-segmented">
-                        {['A', 'B'].map((wk, idx) => {
-                          const isSelWk = effectiveCycleWeek === wk;
-                          const isWkEmpty = isAlternatingWeekEmpty(displayedSchedule, wk);
-                          const isWkToday = todayCycleWeek === wk;
-                          return (
-                            <button
-                              key={wk}
-                              type="button"
-                              onClick={() => setSelectedCycleWeek(wk)}
-                              className={`px-2.5 py-0.5 text-[11px] font-bold cursor-pointer ${
-                                idx > 0 ? 'border-l border-[#B8C4CC]' : ''
-                              } ${isSelWk ? 'tw-seg-btn-active' : 'tw-seg-btn'}`}
-                            >
-                              {isWkToday ? '● ' : ''}Semana {wk}
-                              {isWkEmpty ? ' (Vacía)' : ''}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onToggleAlternatingWeekEmpty?.(displayedSchedule, effectiveCycleWeek)
-                        }
-                        className={`px-2.5 py-1 rounded-[4px] border text-[11px] font-bold cursor-pointer ${
-                          isViewedCycleEmpty
-                            ? 'bg-[#FFF8DF] border-[#E5CE82] text-[#7A5908]'
-                            : 'tw-btn-secondary'
-                        }`}
-                      >
-                        {isViewedCycleEmpty
-                          ? `Reactivar Semana ${effectiveCycleWeek}`
-                          : `Marcar Semana ${effectiveCycleWeek} vacía`}
-                      </button>
-                      <span className="hidden sm:inline-flex items-center gap-1 text-[10px] text-[#667788]">
-                        <Move size={11} />
-                        <span>Arrastra o mantén pulsado un bloque para moverlo</span>
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {!alternatingConfig.enabled && (
-                  <p className="text-[10px] text-[#667788] flex items-center gap-1 pt-1">
-                    <Move size={11} className="shrink-0" />
-                    <span>
-                      En PC arrastra cualquier bloque; en móvil mantenlo pulsado brevemente para moverlo de día o franja.
-                    </span>
-                  </p>
-                )}
+                <p className="text-[10px] text-[#667788] flex items-center gap-1 pt-1">
+                  <Move size={11} className="shrink-0" />
+                  <span>
+                    En PC arrastra cualquier bloque; en móvil mantenlo pulsado brevemente para moverlo de día o franja.
+                  </span>
+                </p>
               </div>
             )}
           </div>
@@ -1374,33 +1276,6 @@ export default function AgendaScheduleView({
                       gridTemplateColumns: `repeat(${visibleDays.length}, minmax(0, 1fr))`
                     }}
                   >
-                    {isViewedCycleEmpty && (
-                      <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center p-4 bg-white/80">
-                        <div className="pointer-events-auto max-w-sm rounded-[5px] border border-[#C6DCE8] bg-[#F5FAFD] px-4 py-3 text-center shadow-xs space-y-2">
-                          <p className="text-xs font-bold text-[#1A5878]">
-                            Semana {effectiveCycleWeek} configurada como vacía (sin clases)
-                          </p>
-                          <p className="text-[11px] text-[#556677]">
-                            Durante esta semana alterna no se muestran ni notifican clases.
-                          </p>
-                          {editMode && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onToggleAlternatingWeekEmpty?.(
-                                  displayedSchedule,
-                                  effectiveCycleWeek
-                                )
-                              }
-                              className="tw-btn-secondary px-3 py-1 text-[11px] font-bold cursor-pointer"
-                            >
-                              Reactivar Semana {effectiveCycleWeek}
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    )}
-
                     {dragBlockPreview && (
                       <div
                         style={{
@@ -1419,9 +1294,11 @@ export default function AgendaScheduleView({
                         }}
                         className="pointer-events-none absolute z-30 rounded-[4px] border-2 border-dashed border-[#0084B4] bg-[#4EB1E8]/25 px-1.5 py-0.5 flex flex-col justify-center shadow-sm"
                       >
-                        <span className="text-[10px] font-bold text-[#05547A] truncate">
-                          {dragBlockPreview.block.title}
-                        </span>
+                        <ResponsiveSubjectTitle
+                          title={dragBlockPreview.block.title}
+                          shortTitle={dragBlockPreview.block.shortTitle}
+                          className="text-[10px] font-bold text-[#05547A] truncate block w-full"
+                        />
                         <span className="text-[9px] font-bold text-[#05638F] tabular-nums">
                           {formatMinutesTo12h(dragBlockPreview.targetStartMin)} –{' '}
                           {formatMinutesTo12h(dragBlockPreview.targetEndMin)}
@@ -1433,36 +1310,49 @@ export default function AgendaScheduleView({
                       const dayBlocks = blocksByDay[day.dayOfWeek] || [];
                       return (
                         <div key={day.dayOfWeek} className="relative h-full bg-white">
-                          {/* Guías de 30 min (clicables en modo edición) */}
-                          {timeMarks.slice(0, -1).map((slotMin, sIdx) => (
-                            <div
-                              key={slotMin}
-                              onClick={() => {
-                                if (editMode && !isViewedCycleEmpty) {
-                                  onAddBlock(
-                                    displayedSchedule,
-                                    day.dayOfWeek,
-                                    slotMin,
-                                    variantInfo.variantId,
-                                    effectiveCycleWeek
-                                  );
+                          {/* Guías de 30 min (clicables en modo edición solo dentro de vigencia) */}
+                          {timeMarks.slice(0, -1).map((slotMin, sIdx) => {
+                            const isSlotInOperating =
+                              slotMin >= operatingConfig.startMin &&
+                              slotMin + 30 <= operatingConfig.endMin;
+                            return (
+                              <div
+                                key={slotMin}
+                                onClick={() => {
+                                  if (editMode && isSlotInOperating) {
+                                    onAddBlock(
+                                      displayedSchedule,
+                                      day.dayOfWeek,
+                                      slotMin,
+                                      variantInfo.variantId
+                                    );
+                                  }
+                                }}
+                                title={
+                                  editMode && !isSlotInOperating
+                                    ? `Fuera del horario de vigencia (${formatMinutesTo12h(
+                                        operatingConfig.startMin
+                                      )} – ${formatMinutesTo12h(operatingConfig.endMin)})`
+                                    : undefined
                                 }
-                              }}
-                              style={{
-                                height: `${(1 / totalSlots) * 100}%`,
-                                top: `${(sIdx / totalSlots) * 100}%`
-                              }}
-                              className={`absolute inset-x-0 border-b ${
-                                (slotMin + 30) % 60 === 0
-                                  ? 'border-[#DCE7EE]'
-                                  : 'border-dashed border-[#EEF4F8]'
-                              } ${
-                                editMode && !isViewedCycleEmpty
-                                  ? 'hover:bg-[#EDF6FA]/70 cursor-pointer'
-                                  : ''
-                              }`}
-                            />
-                          ))}
+                                style={{
+                                  height: `${(1 / totalSlots) * 100}%`,
+                                  top: `${(sIdx / totalSlots) * 100}%`
+                                }}
+                                className={`absolute inset-x-0 border-b ${
+                                  (slotMin + 30) % 60 === 0
+                                    ? 'border-[#DCE7EE]'
+                                    : 'border-dashed border-[#EEF4F8]'
+                                } ${!isSlotInOperating ? 'bg-[#F4F7F9]/80' : ''} ${
+                                  editMode
+                                    ? isSlotInOperating
+                                      ? 'hover:bg-[#EDF6FA]/70 cursor-pointer'
+                                      : 'cursor-not-allowed'
+                                    : ''
+                                }`}
+                              />
+                            );
+                          })}
 
                           {/* Bloques del día */}
                           {dayBlocks.map((blk) => {
@@ -1499,8 +1389,7 @@ export default function AgendaScheduleView({
                                     onEditBlock(
                                       displayedSchedule,
                                       blk,
-                                      variantInfo.variantId,
-                                      effectiveCycleWeek
+                                      variantInfo.variantId
                                     );
                                   } else {
                                     onViewBlockDetail(
@@ -1527,15 +1416,36 @@ export default function AgendaScheduleView({
                                 } ${isBeingDragged ? 'opacity-45 ring-2 ring-[#4EB1E8]' : ''}`}
                               >
                                 <div className="flex items-start justify-between gap-1 w-full min-w-0">
-                                  <span className="text-[11px] font-bold leading-tight truncate min-w-0">
-                                    {blk.title}
-                                  </span>
+                                  <ResponsiveSubjectTitle
+                                    title={blk.title}
+                                    shortTitle={blk.shortTitle}
+                                    className="text-[11px] font-bold leading-tight truncate flex-1 min-w-0"
+                                  />
                                   {isVariable && (
-                                    <span className="shrink-0 opacity-75 pt-0.5">
+                                    <span
+                                      className={`shrink-0 opacity-75 inline-flex items-center justify-center ${
+                                        blk.alternation.mode === 'overlap'
+                                          ? 'h-[11px] mt-0.5 overflow-visible'
+                                          : 'pt-0.5'
+                                      }`}
+                                    >
                                       {blk.alternation.mode === 'specific_weeks' ? (
                                         <CalendarRange size={9.5} />
                                       ) : blk.alternation.mode === 'overlap' ? (
-                                        <Layers size={9.5} />
+                                        <svg
+                                          viewBox="0 0 24 24"
+                                          width={15}
+                                          height={15}
+                                          fill="none"
+                                          stroke="currentColor"
+                                          strokeWidth="2.6"
+                                          strokeLinecap="round"
+                                          strokeLinejoin="round"
+                                          aria-hidden="true"
+                                        >
+                                          <path d="M8.5 8.5a3.7 3.7 0 0 1 7.1 1.4c0 2.3-3.6 3.1-3.6 5.1" />
+                                          <circle cx="12" cy="19" r="1.2" fill="currentColor" stroke="none" />
+                                        </svg>
                                       ) : (
                                         <ArrowLeftRight size={9.5} />
                                       )}

@@ -90,7 +90,7 @@ jobs:
           VITE_OWNER_EMAIL: ${{ secrets.VITE_OWNER_EMAIL }}
           VITE_GOOGLE_WEB_CLIENT_ID: ${{ secrets.VITE_GOOGLE_WEB_CLIENT_ID }}
           VITE_ANDROID_APK_URL: ${{ secrets.VITE_ANDROID_APK_URL }}
-          VITE_PDF_SERVICE_URL: ${{ secrets.VITE_PDF_SERVICE_URL || 'https://tectonic-pdf-1090787208840.us-central1.run.app' }}
+          VITE_PDF_SERVICE_URL: ${{ secrets.VITE_PDF_SERVICE_URL }}
         run: npm run build
 
       - name: Sync Capacitor Android

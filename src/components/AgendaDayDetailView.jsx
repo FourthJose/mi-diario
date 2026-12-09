@@ -12,13 +12,13 @@ import {
   ChevronDown,
   ArrowLeftRight,
   CalendarRange,
-  Layers,
   PenLine,
   CalendarClock
 } from 'lucide-react';
 import { isLightColor } from '../utils/constants';
 import { sanitizeHtml } from '../utils/html';
 import { paginateHtmlToPages } from '../utils/paginateHtml';
+import ResponsiveSubjectTitle from './ResponsiveSubjectTitle';
 import {
   computeAutoFitTimeRange,
   computeOverlapLayout,
@@ -727,15 +727,30 @@ export default function AgendaDayDetailView({
                           {blk.alternation.mode === 'specific_weeks' ? (
                             <CalendarRange size={10} />
                           ) : blk.alternation.mode === 'overlap' ? (
-                            <Layers size={10} />
+                            <svg
+                              viewBox="0 0 24 24"
+                              width={13.5}
+                              height={13.5}
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.6"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M8.5 8.5a3.7 3.7 0 0 1 7.1 1.4c0 2.3-3.6 3.1-3.6 5.1" />
+                              <circle cx="12" cy="19" r="1.2" fill="currentColor" stroke="none" />
+                            </svg>
                           ) : (
                             <ArrowLeftRight size={10} />
                           )}
                         </span>
                       )}
-                      <span className="text-xs font-bold leading-tight truncate max-w-full">
-                        {blk.title}
-                      </span>
+                      <ResponsiveSubjectTitle
+                        title={blk.title}
+                        shortTitle={blk.shortTitle}
+                        className="text-xs font-bold leading-tight truncate w-full text-center"
+                      />
                       {approxHeightPx >= 34 && subtitle && (
                         <span className="text-[11px] opacity-90 leading-tight truncate max-w-full mt-0.5">
                           {subtitle}

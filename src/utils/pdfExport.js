@@ -100,7 +100,7 @@ export function buildDiaryPdfPayload(diaryData = {}, profile = null) {
           g.targetDate ? { label: 'Fecha límite', value: formatMonthLong(g.targetDate) } : null,
           g.isSpecial ? { label: 'Destacado', value: 'Sí' } : null
         ].filter(Boolean),
-        body: g.description || ''
+        html: g.description || ''
       };
     })
   });
@@ -163,17 +163,31 @@ export function buildDiaryPdfPayload(diaryData = {}, profile = null) {
     id: 'acontecimientos',
     title: 'Acontecimientos',
     description: 'Sucesos e hitos importantes ordenados por fecha.',
-    entries: occurrences.map((occ) => ({
-      title: occ.title || 'Acontecimiento',
-      meta: `${formatMonthLong(occ.date) || occ.date || ''}${
-        occ.endDate ? ` – ${formatMonthLong(occ.endDate)}` : ''
-      }`,
-      details: [
-        occ.category ? { label: 'Categoría', value: occ.category } : null,
-        { label: 'Estado', value: occ.active !== false ? 'Activo' : 'Finalizado' }
-      ].filter(Boolean),
-      body: occ.description || ''
-    }))
+    entries: occurrences.map((occ) => {
+      const hasPresent = Boolean(String(occ.description || '').replace(/<[^>]+>/g, '').trim());
+      const hasFuture = Boolean(
+        String(occ.futureDescription || '').replace(/<[^>]+>/g, '').trim()
+      );
+      const combinedHtml = [
+        hasPresent ? occ.description : '',
+        hasFuture
+          ? `<h3>Visión futura / planes</h3>${occ.futureDescription}`
+          : ''
+      ]
+        .filter(Boolean)
+        .join('');
+      return {
+        title: occ.title || 'Acontecimiento',
+        meta: `${formatMonthLong(occ.date) || occ.date || ''}${
+          occ.endDate ? ` – ${formatMonthLong(occ.endDate)}` : ''
+        }`,
+        details: [
+          occ.category ? { label: 'Categoría', value: occ.category } : null,
+          { label: 'Estado', value: occ.active !== false ? 'Activo' : 'Finalizado' }
+        ].filter(Boolean),
+        html: combinedHtml
+      };
+    })
   });
 
   sections.push({
@@ -183,6 +197,7 @@ export function buildDiaryPdfPayload(diaryData = {}, profile = null) {
     entries: ratings.map((r) => ({
       title: formatMonthLong(r.date) || r.date || 'Mes',
       meta: `${r.happiness}/10`,
+      ratingValue: Number(r.happiness),
       body: `Calificación registrada para ${formatMonthLong(r.date) || r.date}: ${r.happiness} de 10.`
     }))
   });
@@ -198,7 +213,7 @@ export function buildDiaryPdfPayload(diaryData = {}, profile = null) {
         ch.category ? { label: 'Categoría', value: ch.category } : null,
         ch.source ? { label: 'Origen', value: ch.source } : null
       ].filter(Boolean),
-      body: ch.description || ch.notes || ''
+      html: ch.description || ch.notes || ''
     }))
   });
 
@@ -222,7 +237,7 @@ export function buildDiaryPdfPayload(diaryData = {}, profile = null) {
 
 /**
  * Exporta el diario completo a PDF llamando al microservicio Tectonic LaTeX:
- * - Solo permitido para el propietario (`owner`).
+ * - Permitido para el propietario (`owner`) o usuarios/admins aprobados con `canExportPdf`.
  * - Usa una única lectura remota a Firestore (`fetchDiaryForPdfExport`).
  * - Web: descarga el Blob PDF. Android: guarda en Directory.Cache y abre Share.
  */
@@ -231,12 +246,17 @@ export async function exportDiaryToPdf({
   profile = null,
   onProgress = null
 } = {}) {
-  if (profile?.role !== 'owner') {
-    throw new Error('Solo el propietario del diario puede exportar a PDF.');
+  const hasPdfPermission = Boolean(
+    profile &&
+      (profile.role === 'owner' ||
+        (profile.approved === true && profile.canExportPdf === true))
+  );
+  if (!hasPdfPermission) {
+    throw new Error('No tienes permiso para exportar el diario a PDF.');
   }
   const currentUser = auth.currentUser;
   if (!currentUser) {
-    throw new Error('Debes iniciar sesión como propietario para exportar el diario.');
+    throw new Error('Debes iniciar sesión para exportar el diario.');
   }
 
   const serviceBaseUrl = String(

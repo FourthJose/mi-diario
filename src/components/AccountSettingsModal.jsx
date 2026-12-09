@@ -33,6 +33,7 @@ import {
   approveUser,
   canActorManageTargetAdmin,
   canActorToggleEditDiary,
+  canActorToggleExportPdf,
   changeUsername,
   demoteAdminToUser,
   fetchAllUsersForManagement,
@@ -125,6 +126,7 @@ export default function AccountSettingsModal({
   open,
   profile,
   currentDeviceId,
+  canExportPdf = false,
   exportingPdf = false,
   pdfExportStage = '',
   onExportDiaryPdf,
@@ -274,6 +276,9 @@ export default function AccountSettingsModal({
 
   if (!open || !profile) return null;
 
+  const hasExportPdf = Boolean(
+    canExportPdf || isOwner || (profile.approved === true && profile.canExportPdf === true)
+  );
   const deviceLimit = getDeviceLimitForRole(profile.role);
   const activeSessions = Array.isArray(profile.activeSessions) ? profile.activeSessions : [];
 
@@ -818,8 +823,8 @@ export default function AccountSettingsModal({
                   </div>
                 </div>
 
-                {/* Exportar diario completo a PDF (Solo Owner) */}
-                {isOwner && onExportDiaryPdf && (
+                {/* Exportar diario completo a PDF */}
+                {hasExportPdf && onExportDiaryPdf && (
                   <div className="rounded-[5px] border border-[#D5E2E9] bg-white p-3.5 sm:p-4 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div className="min-w-0 flex-1 space-y-0.5">
@@ -830,7 +835,7 @@ export default function AccountSettingsModal({
                           </h3>
                         </div>
                         <p className="text-[11px] text-[#667788] leading-relaxed">
-                          Compila todas las secciones del diario con LaTeX + Tectonic en estética Twitter 2010 usando una sola lectura a Firestore.
+                          Compila todas las secciones del diario con LaTeX.
                         </p>
                         {exportingPdf && pdfExportStage && (
                           <p className="text-[11px] font-bold text-[#056DA1] pt-0.5">
@@ -1037,6 +1042,19 @@ export default function AccountSettingsModal({
                             : 'Solo lectura en el diario'}
                         </span>
                       </span>
+                      <span className="text-[#C2D4DF] select-none" aria-hidden="true">
+                        |
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 font-semibold ${
+                          hasExportPdf ? 'text-[#056DA1]' : 'text-[#667788]'
+                        }`}
+                      >
+                        <FileText size={11} className="shrink-0" />
+                        <span>
+                          {hasExportPdf ? 'Puede exportar a PDF' : 'Sin exportación a PDF'}
+                        </span>
+                      </span>
                       {isPrivileged && (
                         <>
                           <span className="text-[#C2D4DF] select-none" aria-hidden="true">
@@ -1198,6 +1216,7 @@ export default function AccountSettingsModal({
                         <div className="space-y-2">
                           {approvedNormalUsers.map((u) => {
                             const canToggleEdit = canActorToggleEditDiary(profile, u);
+                            const canTogglePdf = canActorToggleExportPdf(profile, u);
                             return (
                               <div
                                 key={u.uid}
@@ -1239,6 +1258,25 @@ export default function AccountSettingsModal({
                                   >
                                     <Pencil size={11} />
                                     <span>{u.canEditDiary ? 'Puede editar' : 'Solo lectura'}</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    disabled={!canTogglePdf || busyActionUid === u.uid}
+                                    onClick={() => handleToggleFlag(u, 'canExportPdf')}
+                                    title={
+                                      canTogglePdf
+                                        ? 'Permitir o quitar exportación del diario a PDF'
+                                        : 'Necesitas tener permiso de exportar a PDF para otorgarlo'
+                                    }
+                                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border text-[11px] font-bold transition-colors disabled:opacity-45 ${
+                                      u.canExportPdf
+                                        ? 'bg-[#E8F4FA] border-[#9ACCE3] text-[#05638F]'
+                                        : 'tw-btn-secondary'
+                                    } ${canTogglePdf ? 'cursor-pointer' : 'cursor-not-allowed'}`}
+                                  >
+                                    <FileText size={11} />
+                                    <span>{u.canExportPdf ? 'Exporta PDF' : 'Sin PDF'}</span>
                                   </button>
 
                                   {isOwner && (
@@ -1326,6 +1364,7 @@ export default function AccountSettingsModal({
                         {adminDraft.map((adm, idx) => {
                           const canManage = canActorManageTargetAdmin(profile, adm);
                           const canToggleEdit = canActorToggleEditDiary(profile, adm);
+                          const canTogglePdf = canActorToggleExportPdf(profile, adm);
                           const canMoveUp =
                             canManage &&
                             idx > 0 &&
@@ -1435,6 +1474,25 @@ export default function AccountSettingsModal({
                                 >
                                   <Pencil size={11} />
                                   <span>{adm.canEditDiary ? 'Edita diario' : 'Sin edición'}</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  disabled={!canTogglePdf || busyActionUid === adm.uid}
+                                  onClick={() => handleToggleFlag(adm, 'canExportPdf')}
+                                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-[4px] border text-[11px] font-bold disabled:opacity-45 ${
+                                    adm.canExportPdf
+                                      ? 'bg-[#E8F4FA] border-[#9ACCE3] text-[#05638F]'
+                                      : 'tw-btn-secondary'
+                                  } ${canTogglePdf ? 'cursor-pointer' : 'cursor-not-allowed'}`}
+                                  title={
+                                    canTogglePdf
+                                      ? 'Permiso para exportar el diario a PDF (también permite otorgarlo a jerarquías menores)'
+                                      : 'Solo el Owner o un Admin con permiso y mayor jerarquía puede cambiarlo'
+                                  }
+                                >
+                                  <FileText size={11} />
+                                  <span>{adm.canExportPdf ? 'Exporta PDF' : 'Sin PDF'}</span>
                                 </button>
 
                                 {isOwner ? (

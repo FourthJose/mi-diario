@@ -36,6 +36,7 @@ public final class ScheduleWidgetStore {
         public int startMin;
         public int endMin;
         public String title;
+        public String shortTitle = "";
         public String subtitle;
         public String room;
         public String group;
@@ -169,6 +170,7 @@ public final class ScheduleWidgetStore {
         blk.startMin = Math.max(0, Math.min(1410, bObj.optInt("startMin", 480)));
         blk.endMin = Math.max(blk.startMin + 15, Math.min(1440, bObj.optInt("endMin", blk.startMin + 60)));
         blk.title = bObj.optString("title", "Bloque");
+        blk.shortTitle = bObj.optString("shortTitle", "").trim();
         blk.subtitle = bObj.optString("subtitle", "");
         blk.room = bObj.optString("room", "");
         blk.group = bObj.optString("group", "");

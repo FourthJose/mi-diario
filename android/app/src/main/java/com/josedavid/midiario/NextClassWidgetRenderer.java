@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.DashPathEffect;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -384,10 +385,11 @@ public final class NextClassWidgetRenderer {
         }
 
         if (!state.inOperation && state.next != null) {
+            String prefix = isUncertainBlock(state.next.block) ? "posible " : "";
             if (state.next.dayOffset == 0) {
-                state.nextClassOutOfOpLabel = "primera clase hoy a las " + formatTime12h(state.next.block.startMin);
+                state.nextClassOutOfOpLabel = prefix + "primera clase hoy a las " + formatTime12h(state.next.block.startMin);
             } else {
-                state.nextClassOutOfOpLabel = formatOutOfOperationNextClassLabel(today, state.next.date, weekStartDay);
+                state.nextClassOutOfOpLabel = prefix + formatOutOfOperationNextClassLabel(today, state.next.date, weekStartDay);
             }
         }
 
@@ -716,13 +718,16 @@ public final class NextClassWidgetRenderer {
             float subReserve = (showSub ? subH + 2f * px : 0f) + (showProg ? progH + 2f * px : 0f);
             float titleBoxH = Math.max(titleH, (yEnd - y) - subReserve);
             float titleBase = y + (titleBoxH - titleH) * 0.45f - titlePaint.ascent();
-            CharSequence fitTitle = TextUtils.ellipsize(safeTitle(primary.block), titlePaint, Math.max(24f * px, textRight - textLeft), TextUtils.TruncateAt.END);
+            float compactTitleW = Math.max(24f * px, textRight - textLeft);
+            String compactTitle = resolveSingleLineTitle(primary.block, titlePaint, compactTitleW);
+            CharSequence fitTitle = TextUtils.ellipsize(compactTitle, titlePaint, compactTitleW, TextUtils.TruncateAt.END);
             canvas.drawText(fitTitle, 0, fitTitle.length(), textLeft, titleBase, titlePaint);
 
             if (showSub) {
-                String subText = buildCompactMetaLine(primary, state);
+                float metaMaxW = Math.max(24f * px, textRight - textLeft);
+                String subText = buildCompactMetaLine(primary, state, subPaint, metaMaxW);
                 float subBase = yEnd - (showProg ? progH + 2.5f * px : 0f) - subPaint.descent();
-                CharSequence fitSub = TextUtils.ellipsize(subText, subPaint, Math.max(24f * px, textRight - textLeft), TextUtils.TruncateAt.END);
+                CharSequence fitSub = TextUtils.ellipsize(subText, subPaint, metaMaxW, TextUtils.TruncateAt.END);
                 canvas.drawText(fitSub, 0, fitSub.length(), textLeft, subBase, subPaint);
             }
 
@@ -750,7 +755,10 @@ public final class NextClassWidgetRenderer {
 
         RectF rightRect = new RectF(innerLeft + leftW + gap, innerTop, innerRight, innerBottom);
         ClassOccurrence secondary = inClass ? state.next : (!state.later.isEmpty() ? state.later.get(0) : null);
-        String rightHeader = inClass ? "SIGUIENTE" : "DESPUÉS";
+        boolean secUncertain = secondary != null && isUncertainBlock(secondary.block);
+        String rightHeader = secUncertain
+                ? (inClass ? "POSIBLE SIGUIENTE" : "POSIBLE DESPUÉS")
+                : (inClass ? "SIGUIENTE" : "DESPUÉS");
         drawCompactRetroSecondaryCard(canvas, rightRect, innerR, px, rightHeader, secondary, showChangeButton ? 24f * px : 0f);
     }
 
@@ -833,7 +841,15 @@ public final class NextClassWidgetRenderer {
                 drawRetroClassCard(canvas, heroBox, innerR, px, primary, state, inClass, false);
 
                 RectF secBox = new RectF(contentBox.left, heroBox.bottom + 6f * px, contentBox.right, contentBox.bottom);
-                drawRetroNextSingleRow(canvas, secBox, innerR, px, inClass ? "SIGUIENTE" : "DESPUÉS", secondary);
+                boolean secUncertain = isUncertainBlock(secondary.block);
+                drawRetroNextSingleRow(
+                        canvas,
+                        secBox,
+                        innerR,
+                        px,
+                        secUncertain ? (inClass ? "Posible sig." : "Posible") : (inClass ? "SIGUIENTE" : "DESPUÉS"),
+                        secondary
+                );
             } else {
                 drawRetroClassCard(canvas, contentBox, innerR, px, primary, state, inClass, availH >= 88f * px);
             }
@@ -1030,10 +1046,20 @@ public final class NextClassWidgetRenderer {
         float innerW = Math.max(24f * px, innerRight - innerLeft);
 
         // Texto dentro de la franja superior
+        boolean uncertainOcc = isUncertainBlock(occ.block);
         String tagLabel = buildStatusTag(state, occ, rect.width() < 155f * px);
         TextPaint tagPaint = makeTextPaint((generousSpacing ? 8.0f : 7.4f) * px, true, textPrimary);
         float tagY = rect.top + stripH * 0.5f - (tagPaint.ascent() + tagPaint.descent()) * 0.5f;
-        CharSequence fitTag = TextUtils.ellipsize(tagLabel, tagPaint, innerW, TextUtils.TruncateAt.END);
+        float tagMaxW = innerW;
+        if (uncertainOcc) {
+            TextPaint qPaint = makeTextPaint((generousSpacing ? 10.6f : 9.6f) * px, true, textPrimary);
+            qPaint.setTextAlign(Paint.Align.RIGHT);
+            float qW = qPaint.measureText("?");
+            tagMaxW = Math.max(16f * px, innerW - qW - 4f * px);
+            float qY = rect.top + stripH * 0.5f - (qPaint.ascent() + qPaint.descent()) * 0.5f;
+            canvas.drawText("?", innerRight, qY, qPaint);
+        }
+        CharSequence fitTag = TextUtils.ellipsize(tagLabel, tagPaint, tagMaxW, TextUtils.TruncateAt.END);
         canvas.drawText(fitTag, 0, fitTag.length(), innerLeft, tagY, tagPaint);
 
         // Presupuesto vertical estricto entre la franja superior y el borde inferior (CERO solapamientos)
@@ -1077,9 +1103,11 @@ public final class NextClassWidgetRenderer {
 
         float titleAreaH = Math.max(titleLineH, totalBodyH - footerUsed);
         int maxTitleLines = titleAreaH >= titleLineH * 2.15f ? 2 : 1;
+        int heroTitleW = Math.max(20, Math.round(innerW));
+        String heroTitle = resolveMultiLineTitle(occ.block, titlePaint, heroTitleW, maxTitleLines);
 
         StaticLayout titleLayout = StaticLayout.Builder
-                .obtain(safeTitle(occ.block), 0, safeTitle(occ.block).length(), titlePaint, Math.max(20, Math.round(innerW)))
+                .obtain(heroTitle, 0, heroTitle.length(), titlePaint, heroTitleW)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                 .setMaxLines(maxTitleLines)
                 .setEllipsize(TextUtils.TruncateAt.END)
@@ -1122,6 +1150,9 @@ public final class NextClassWidgetRenderer {
         strokePaint.setStyle(Paint.Style.STROKE);
         strokePaint.setStrokeWidth(Math.max(1f, 1f * px));
         strokePaint.setColor(lightBg ? 0x45000000 : 0x58000000);
+        if (uncertainOcc) {
+            strokePaint.setPathEffect(new DashPathEffect(new float[]{4f * px, 2.5f * px}, 0f));
+        }
         canvas.drawPath(boxPath, strokePaint);
     }
 
@@ -1193,7 +1224,12 @@ public final class NextClassWidgetRenderer {
             float titleAreaH = showSub ? bodyH - subH - 2f * px : bodyH;
             float titleBase = bodyTop + (titleAreaH - titleH) * 0.5f - titlePaint.ascent();
 
-            CharSequence fitTitle = TextUtils.ellipsize(safeTitle(occ.block), titlePaint, tw, TextUtils.TruncateAt.END);
+            CharSequence fitTitle = TextUtils.ellipsize(
+                    resolveSingleLineTitle(occ.block, titlePaint, tw),
+                    titlePaint,
+                    tw,
+                    TextUtils.TruncateAt.END
+            );
             canvas.drawText(fitTitle, 0, fitTitle.length(), tx, titleBase, titlePaint);
 
             if (showSub) {
@@ -1244,7 +1280,7 @@ public final class NextClassWidgetRenderer {
         TextPaint tagPaint = makeTextPaint(7.2f * px, true, 0xFF0077A8);
         TextPaint titlePaint = makeTextPaint(9.4f * px, true, 0xFF222222);
 
-        String fullLabel = tag + ": " + safeTitle(occ.block);
+        String fullLabel = resolveSingleLineWithAffixes(tag + ": ", occ.block, "", titlePaint, tw);
         CharSequence fitTitle = TextUtils.ellipsize(fullLabel, titlePaint, tw, TextUtils.TruncateAt.END);
         canvas.drawText(fitTitle, 0, fitTitle.length(), tx, box.top + 4.5f * px - titlePaint.ascent(), titlePaint);
 
@@ -1338,10 +1374,18 @@ public final class NextClassWidgetRenderer {
             float totalTextH = titleH + gapText + subH;
             float startTextY = ry + Math.max(3f * px, (rowH - totalTextH) * 0.5f);
 
-            CharSequence fitT = TextUtils.ellipsize(safeTitle(occ.block), titlePaint, tw, TextUtils.TruncateAt.END);
+            CharSequence fitT = TextUtils.ellipsize(
+                    resolveSingleLineTitle(occ.block, titlePaint, tw),
+                    titlePaint,
+                    tw,
+                    TextUtils.TruncateAt.END
+            );
             canvas.drawText(fitT, 0, fitT.length(), tx, startTextY - titlePaint.ascent(), titlePaint);
 
             String metaStr = showRoomWhenFits ? formatCompactTimeAndRoom(occ) : buildCompactQueueSub(occ);
+            if (isUncertainBlock(occ.block)) {
+                metaStr = (showRoomWhenFits ? "Puede que tengas · " : "Posible · ") + metaStr;
+            }
             CharSequence fitM = TextUtils.ellipsize(metaStr, subPaint, tw, TextUtils.TruncateAt.END);
             canvas.drawText(fitM, 0, fitM.length(), tx, startTextY + titleH + gapText - subPaint.ascent(), subPaint);
         }
@@ -1627,7 +1671,9 @@ public final class NextClassWidgetRenderer {
                 subHint = fpStart.equals(fpEnd) ? fpStart : ("Del " + fpStart + " al " + fpEnd);
             }
         } else if (state.next != null && nextBox == null) {
-            subHint = safeTitle(state.next.block) + " · " + formatTime12h(state.next.block.startMin);
+            String hintPrefix = isUncertainBlock(state.next.block) ? "Puede que tengas " : "";
+            String hintSuffix = " · " + formatTime12h(state.next.block.startMin);
+            subHint = resolveSingleLineWithAffixes(hintPrefix, state.next.block, hintSuffix, hintPaint, innerW);
         }
 
         boolean canShowHint = !subHint.isEmpty() && (yBot - y >= msgLineH + hintH + 6f * px);
@@ -1783,8 +1829,69 @@ public final class NextClassWidgetRenderer {
         return dayMonthEs != null ? (prefix + " (" + dayMonthEs + ")") : prefix;
     }
 
+    private static boolean isUncertainBlock(ScheduleWidgetStore.WidgetBlock blk) {
+        return blk != null && "overlap".equals(blk.altMode);
+    }
+
     private static String safeTitle(ScheduleWidgetStore.WidgetBlock blk) {
         return (blk != null && blk.title != null && !blk.title.trim().isEmpty()) ? blk.title.trim() : "Clase";
+    }
+
+    private static String safeShortTitle(ScheduleWidgetStore.WidgetBlock blk) {
+        return (blk != null && blk.shortTitle != null) ? blk.shortTitle.trim() : "";
+    }
+
+    private static String resolveSingleLineTitle(
+            ScheduleWidgetStore.WidgetBlock blk,
+            TextPaint paint,
+            float maxWidth
+    ) {
+        String full = safeTitle(blk);
+        String shortStr = safeShortTitle(blk);
+        if (!shortStr.isEmpty() && !shortStr.equals(full) && paint != null && paint.measureText(full) > maxWidth) {
+            return shortStr;
+        }
+        return full;
+    }
+
+    private static String resolveSingleLineWithAffixes(
+            String prefix,
+            ScheduleWidgetStore.WidgetBlock blk,
+            String suffix,
+            TextPaint paint,
+            float maxWidth
+    ) {
+        String p = prefix != null ? prefix : "";
+        String s = suffix != null ? suffix : "";
+        String full = safeTitle(blk);
+        String shortStr = safeShortTitle(blk);
+        String combinedFull = p + full + s;
+        if (!shortStr.isEmpty() && !shortStr.equals(full) && paint != null && paint.measureText(combinedFull) > maxWidth) {
+            return p + shortStr + s;
+        }
+        return combinedFull;
+    }
+
+    private static String resolveMultiLineTitle(
+            ScheduleWidgetStore.WidgetBlock blk,
+            TextPaint paint,
+            int widthPx,
+            int maxLines
+    ) {
+        String full = safeTitle(blk);
+        String shortStr = safeShortTitle(blk);
+        if (shortStr.isEmpty() || shortStr.equals(full) || paint == null) {
+            return full;
+        }
+        if (maxLines <= 1) {
+            return paint.measureText(full) > widthPx ? shortStr : full;
+        }
+        StaticLayout probe = StaticLayout.Builder
+                .obtain(full, 0, full.length(), paint, Math.max(10, widthPx))
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setIncludePad(false)
+                .build();
+        return probe.getLineCount() > maxLines ? shortStr : full;
     }
 
     private static TextPaint makeTextPaint(float textSizePx, boolean bold, int color) {
@@ -1796,27 +1903,47 @@ public final class NextClassWidgetRenderer {
     }
 
     private static String buildStatusTag(ResolvedState state, ClassOccurrence primary, boolean shortForm) {
+        boolean uncertain = primary != null && isUncertainBlock(primary.block);
         if (state.current != null) {
+            boolean curUncertain = isUncertainBlock(state.current.block);
             int rem = Math.max(1, state.current.block.endMin - state.nowMinutes);
+            if (curUncertain) {
+                return shortForm
+                        ? ("POSIBLE CLASE · " + formatDurationShort(rem))
+                        : ("PUEDE QUE ESTÉS EN CLASE · Quedan " + formatDurationShort(rem));
+            }
             return "EN CLASE · Quedan " + formatDurationShort(rem);
         }
         if (primary.dayOffset == 0) {
             int until = Math.max(1, primary.block.startMin - state.nowMinutes);
+            if (uncertain) {
+                return shortForm
+                        ? ("POSIBLE · En " + formatDurationShort(until))
+                        : ("PUEDE QUE TENGAS · En " + formatDurationShort(until));
+            }
             return "SIGUIENTE · En " + formatDurationShort(until);
         }
         if (primary.dayOffset == 1) {
-            return "MAÑANA · " + formatTime12h(primary.block.startMin);
+            return (uncertain ? "POSIBLE MAÑANA · " : "MAÑANA · ") + formatTime12h(primary.block.startMin);
         }
         int dow = (primary.date.getDayOfWeek().getValue() + 6) % 7;
-        return (shortForm ? DAYS_SHORT_CAP[dow] : DAYS_LONG_CAP[dow]).toUpperCase()
+        return (uncertain ? "POSIBLE " : "")
+                + (shortForm ? DAYS_SHORT_CAP[dow] : DAYS_LONG_CAP[dow]).toUpperCase()
                 + " · " + formatTime12h(primary.block.startMin);
     }
 
-    private static String buildCompactMetaLine(ClassOccurrence primary, ResolvedState state) {
+    private static String buildCompactMetaLine(
+            ClassOccurrence primary,
+            ResolvedState state,
+            TextPaint paint,
+            float maxWidth
+    ) {
         String room = formatRoomTag(primary.block.room);
         if (state.current != null && state.next != null) {
-            String nextStr = "Sig: " + safeTitle(state.next.block) + " (" + formatShortDayTime(state.next) + ")";
-            return !room.isEmpty() ? room + " · " + nextStr : nextStr;
+            String nextPrefix = (!room.isEmpty() ? room + " · " : "")
+                    + (isUncertainBlock(state.next.block) ? "Quizá: " : "Sig: ");
+            String nextSuffix = " (" + formatShortDayTime(state.next) + ")";
+            return resolveSingleLineWithAffixes(nextPrefix, state.next.block, nextSuffix, paint, maxWidth);
         }
         String range = formatOccurrenceRange(primary);
         return !room.isEmpty() ? range + " · " + room : range;
@@ -1825,7 +1952,8 @@ public final class NextClassWidgetRenderer {
     private static String buildCompactQueueSub(ClassOccurrence occ) {
         String timeStr = formatShortDayTime(occ);
         String room = formatRoomTag(occ.block.room);
-        return !room.isEmpty() ? timeStr + " · " + room : timeStr;
+        String base = !room.isEmpty() ? timeStr + " · " + room : timeStr;
+        return isUncertainBlock(occ.block) ? ("Posible · " + base) : base;
     }
 
     private static String formatDurationShort(int totalMinutes) {

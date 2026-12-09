@@ -154,6 +154,20 @@ export function canActorToggleEditDiary(actor, target) {
   return false;
 }
 
+/** Indica si el actor puede activar o revocar el permiso de exportar el diario a PDF en otro usuario/admin. */
+export function canActorToggleExportPdf(actor, target) {
+  if (!actor || !target || target.role === 'owner') return false;
+  if (actor.uid === target.uid && actor.role !== 'owner') return false;
+  if (actor.role === 'owner') return true;
+  if (actor.role === 'admin' && actor.canExportPdf === true) {
+    if (target.role === 'user') return true;
+    if (target.role === 'admin') {
+      return Number(target.hierarchy) > Number(actor.hierarchy);
+    }
+  }
+  return false;
+}
+
 /** Calcula si el usuario normal tiene cooldown activo de 15 días para cambiar username. */
 export function getUsernameCooldownInfo(profile, nowMs = Date.now()) {
   if (!profile || profile.role === 'owner' || profile.role === 'admin') {
@@ -272,6 +286,7 @@ async function ensureOwnerProfile(firebaseUser, deviceId, deviceLabel) {
       existingFast.approved === true &&
       existingFast.canEditDiary === true &&
       existingFast.canGrantEditDiary === true &&
+      existingFast.canExportPdf === true &&
       existingFast.hierarchy === 0 &&
       existingFast.username
     ) {
@@ -306,6 +321,7 @@ async function ensureOwnerProfile(firebaseUser, deviceId, deviceLabel) {
       existing.approved === true &&
       existing.canEditDiary === true &&
       existing.canGrantEditDiary === true &&
+      existing.canExportPdf === true &&
       existing.hierarchy === 0 &&
       existing.username
     ) {
@@ -375,6 +391,7 @@ async function ensureOwnerProfile(firebaseUser, deviceId, deviceLabel) {
       approved: true,
       canEditDiary: true,
       canGrantEditDiary: true,
+      canExportPdf: true,
       lastUsernameChangeAt: existing?.lastUsernameChangeAt ?? null,
       activeSessions: merged.sessions,
       createdAt: existing?.createdAt || nowIso,
@@ -452,6 +469,7 @@ async function createPendingUserProfile(firebaseUser, preferredUsername, deviceI
       approved: false,
       canEditDiary: false,
       canGrantEditDiary: false,
+      canExportPdf: false,
       lastUsernameChangeAt: null,
       activeSessions: [makeDeviceRecord(deviceId, deviceLabel)],
       createdAt: nowIso,
@@ -861,6 +879,7 @@ export async function revokeUserApproval(targetUid) {
   await updateDoc(doc(db, 'users', targetUid), {
     approved: false,
     canEditDiary: false,
+    canExportPdf: false,
     activeSessions: [],
     updatedAt
   });
@@ -884,6 +903,9 @@ export async function updateUserEditFlags(targetUid, flags) {
   }
   if (typeof flags.canGrantEditDiary === 'boolean') {
     payload.canGrantEditDiary = flags.canGrantEditDiary;
+  }
+  if (typeof flags.canExportPdf === 'boolean') {
+    payload.canExportPdf = flags.canExportPdf;
   }
   await updateDoc(doc(db, 'users', targetUid), payload);
 }

@@ -81,106 +81,452 @@ export function escapeLatex(raw) {
   return text.replace(/[\\&%$#_{}~^]/g, (ch) => replacements[ch] || ch);
 }
 
+const NAMED_HTML_ENTITIES = {
+  nbsp: ' ',
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  aacute: 'á',
+  eacute: 'é',
+  iacute: 'í',
+  oacute: 'ó',
+  uacute: 'ú',
+  ntilde: 'ñ',
+  uuml: 'ü',
+  Aacute: 'Á',
+  Eacute: 'É',
+  Iacute: 'Í',
+  Oacute: 'Ó',
+  Uacute: 'Ú',
+  Ntilde: 'Ñ',
+  Uuml: 'Ü',
+  iquest: '¿',
+  iexcl: '¡',
+  ldquo: '“',
+  rdquo: '”',
+  lsquo: '‘',
+  rsquo: '’',
+  laquo: '«',
+  raquo: '»',
+  mdash: '—',
+  ndash: '–',
+  hellip: '…',
+  bull: '•',
+  middot: '·'
+};
+
 function decodeHtmlEntities(str) {
-  return String(str || '')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/&#(\d+);/g, (_, num) => {
-      const code = Number(num);
+  return String(str || '').replace(/&(#x[0-9a-f]+|#\d+|[a-z0-9]+);/gi, (full, entity) => {
+    const lower = entity.toLowerCase();
+    if (lower.startsWith('#x')) {
+      const code = Number.parseInt(lower.slice(2), 16);
       return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : '';
-    });
+    }
+    if (lower.startsWith('#')) {
+      const code = Number.parseInt(lower.slice(1), 10);
+      return Number.isFinite(code) && code > 0 ? String.fromCodePoint(code) : '';
+    }
+    if (Object.prototype.hasOwnProperty.call(NAMED_HTML_ENTITIES, entity)) {
+      return NAMED_HTML_ENTITIES[entity];
+    }
+    if (Object.prototype.hasOwnProperty.call(NAMED_HTML_ENTITIES, lower)) {
+      return NAMED_HTML_ENTITIES[lower];
+    }
+    return full;
+  });
 }
 
-function convertInlineHtmlToLatex(fragment) {
-  let out = String(fragment || '');
-  const tokens = [];
-  const stash = (latex) => {
-    const marker = `@@LATEX_TOKEN_${tokens.length}@@`;
-    tokens.push(latex);
-    return marker;
-  };
+const VOID_HTML_TAGS = new Set([
+  'br',
+  'hr',
+  'img',
+  'input',
+  'meta',
+  'link',
+  'wbr',
+  'col',
+  'source',
+  'track',
+  'embed',
+  'param',
+  'area',
+  'base'
+]);
 
-  out = out.replace(/<br\s*\/?>/gi, () => stash('\\\\\n'));
-  out = out.replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, (_, _tag, inner) =>
-    stash(`\\textbf{${convertInlineHtmlToLatex(inner)}}`)
-  );
-  out = out.replace(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1>/gi, (_, _tag, inner) =>
-    stash(`\\textit{${convertInlineHtmlToLatex(inner)}}`)
-  );
-  out = out.replace(/<(u)\b[^>]*>([\s\S]*?)<\/\1>/gi, (_, _tag, inner) =>
-    stash(`\\underline{${convertInlineHtmlToLatex(inner)}}`)
-  );
-  out = out.replace(/<(s|strike|del)\b[^>]*>([\s\S]*?)<\/\1>/gi, (_, _tag, inner) =>
-    stash(convertInlineHtmlToLatex(inner))
-  );
-  out = out.replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (_, inner) =>
-    stash(`\\texttt{${escapeLatex(decodeHtmlEntities(inner.replace(/<[^>]+>/g, '')))}}`)
-  );
+const BLOCK_HTML_TAGS = new Set([
+  'p',
+  'div',
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'h5',
+  'h6',
+  'blockquote',
+  'ul',
+  'ol',
+  'li',
+  'pre',
+  'hr',
+  'section',
+  'article'
+]);
 
-  // Cualquier etiqueta restante se elimina antes de escapar el texto plano
-  out = out.replace(/<[^>]+>/g, '');
-  out = escapeLatex(decodeHtmlEntities(out));
-
-  return out.replace(/@@LATEX_TOKEN_(\d+)@@/g, (_, idx) => tokens[Number(idx)] || '');
+function parseTagAttributes(attrRaw) {
+  const attrs = {};
+  const attrRegex = /([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+  let match;
+  while ((match = attrRegex.exec(attrRaw)) !== null) {
+    const key = match[1].toLowerCase();
+    const val = match[2] ?? match[3] ?? match[4] ?? '';
+    attrs[key] = decodeHtmlEntities(val);
+  }
+  return attrs;
 }
 
 /**
- * Convierte HTML rico de TipTap (<p>, listas, citas, encabezados) a LaTeX seguro.
+ * Parser HTML puro (sin marcadores/tokens temporales) para construir un árbol DOM ligero.
+ */
+function parseHtml(html) {
+  const cleaned = String(html || '').replace(/<!--[\s\S]*?-->/g, '');
+  const root = { type: 'element', tag: 'root', attrs: {}, children: [] };
+  const stack = [root];
+
+  const tagRegex = /<(\/?)\s*([a-zA-Z][a-zA-Z0-9:-]*)([^<>]*?)(\/?)>/g;
+  let lastIndex = 0;
+  let match;
+
+  while ((match = tagRegex.exec(cleaned)) !== null) {
+    if (match.index > lastIndex) {
+      const textChunk = decodeHtmlEntities(cleaned.slice(lastIndex, match.index));
+      if (textChunk) {
+        stack[stack.length - 1].children.push({ type: 'text', value: textChunk });
+      }
+    }
+
+    const isClose = match[1] === '/';
+    const tag = match[2].toLowerCase();
+    const attrRaw = match[3] || '';
+    const isSelfClosing = match[4] === '/' || VOID_HTML_TAGS.has(tag);
+
+    if (isClose) {
+      for (let idx = stack.length - 1; idx >= 1; idx--) {
+        if (stack[idx].tag === tag) {
+          stack.length = idx;
+          break;
+        }
+      }
+    } else {
+      const node = {
+        type: 'element',
+        tag,
+        attrs: parseTagAttributes(attrRaw),
+        children: []
+      };
+      stack[stack.length - 1].children.push(node);
+      if (!isSelfClosing) {
+        stack.push(node);
+      }
+    }
+
+    lastIndex = tagRegex.lastIndex;
+  }
+
+  if (lastIndex < cleaned.length) {
+    const tailText = decodeHtmlEntities(cleaned.slice(lastIndex));
+    if (tailText) {
+      stack[stack.length - 1].children.push({ type: 'text', value: tailText });
+    }
+  }
+
+  return root.children;
+}
+
+function getTextAlign(attrs) {
+  const style = String(attrs?.style || '').toLowerCase();
+  const match = /text-align\s*:\s*(left|center|right|justify)/.exec(style);
+  return match ? match[1] : '';
+}
+
+function wrapAlignment(latexBody, align) {
+  if (!latexBody) return '';
+  if (align === 'center') return `{\\centering ${latexBody}\\par}\n`;
+  if (align === 'right') return `{\\raggedleft ${latexBody}\\par}\n`;
+  if (align === 'left') return `{\\raggedright ${latexBody}\\par}\n`;
+  return `${latexBody}\\par\n`;
+}
+
+function sanitizeHrefForLatex(rawHref) {
+  const href = String(rawHref || '').trim();
+  if (!/^(https?:\/\/|mailto:)/i.test(href)) return '';
+  return href.replace(/[\\{}%#]/g, (ch) => {
+    if (ch === '\\') return '';
+    if (ch === '%') return '\\%';
+    if (ch === '#') return '\\#';
+    if (ch === '{') return '\\{';
+    if (ch === '}') return '\\}';
+    return ch;
+  });
+}
+
+function extractRawText(nodes = []) {
+  let out = '';
+  for (const node of nodes) {
+    if (!node) continue;
+    if (node.type === 'text') {
+      out += node.value;
+    } else if (node.type === 'element') {
+      if (node.tag === 'br') {
+        out += '\n';
+      } else {
+        out += extractRawText(node.children || []);
+        if (node.tag === 'p' || node.tag === 'div') {
+          out += '\n';
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function renderInlineFragment(node) {
+  if (!node) return '';
+  if (node.type === 'text') {
+    const collapsed = node.value.replace(/\s+/g, ' ');
+    return escapeLatex(collapsed);
+  }
+  if (node.type !== 'element') return '';
+
+  const tag = node.tag;
+  if (tag === 'br') return '\n';
+
+  if (tag === 'code') {
+    const codeText = extractRawText(node.children || []).replace(/\s+/g, ' ').trim();
+    return codeText ? `\\twInlineCode{${escapeLatex(codeText)}}` : '';
+  }
+
+  const inner = renderInlineSequence(node.children || [], { trimEnds: false });
+  return wrapInlineTag(tag, node.attrs, inner);
+}
+
+/**
+ * Convierte una secuencia de nodos en línea dividiendo de forma segura los <br>
+ * para evitar errores de LaTeX ("There's no line here to end").
+ */
+function renderInlineSequence(nodes = [], { trimEnds = true } = {}) {
+  const segments = [''];
+
+  const appendNode = (node) => {
+    if (!node) return;
+    if (node.type === 'element' && node.tag === 'br') {
+      segments.push('');
+      return;
+    }
+    if (node.type === 'element' && !BLOCK_HTML_TAGS.has(node.tag) && node.tag !== 'code' && node.tag !== 'a') {
+      // Si un wrapper inline (span, strong, em...) contiene <br>, dividir si está a nivel raíz o renderizar limpio
+      const hasBrChild = (node.children || []).some((ch) => ch.type === 'element' && ch.tag === 'br');
+      if (hasBrChild) {
+        const innerLines = renderInlineSequence(node.children || [], { trimEnds: true });
+        if (innerLines) segments[segments.length - 1] += wrapInlineTag(node.tag, node.attrs, innerLines);
+        return;
+      }
+    }
+    segments[segments.length - 1] += renderInlineFragment(node);
+  };
+
+  for (const node of nodes) {
+    appendNode(node);
+  }
+
+  if (segments.length === 1) {
+    const single = segments[0];
+    return trimEnds ? single.trim() : single;
+  }
+
+  // Limpiar líneas vacías en extremos para no emitir \newline huérfanos
+  const cleanedSegs = segments.map((s) => s.trim());
+  while (cleanedSegs.length > 0 && !cleanedSegs[0]) cleanedSegs.shift();
+  while (cleanedSegs.length > 0 && !cleanedSegs[cleanedSegs.length - 1]) cleanedSegs.pop();
+
+  if (cleanedSegs.length === 0) return '';
+
+  let out = '';
+  for (let i = 0; i < cleanedSegs.length; i++) {
+    const seg = cleanedSegs[i];
+    if (!seg) {
+      if (out && !out.endsWith('\\par\n')) {
+        out += '\\par\n';
+      }
+      continue;
+    }
+    if (!out) {
+      out = seg;
+    } else if (out.endsWith('\\par\n')) {
+      out += seg;
+    } else {
+      out += `\\newline ${seg}`;
+    }
+  }
+  return out;
+}
+
+function wrapInlineTag(tag, attrs, inner) {
+  if (!inner) return '';
+  const singleParaInner = inner.replace(/\\par\s*/g, '\\newline ').trim();
+  const horizontalInner = singleParaInner.replace(/\\newline\s*/g, ' ').trim();
+  if (tag === 'strong' || tag === 'b') return `\\textbf{${singleParaInner}}`;
+  if (tag === 'em' || tag === 'i') return `\\textit{${singleParaInner}}`;
+  if (tag === 'u') return `\\uline{${horizontalInner}}`;
+  if (tag === 's' || tag === 'strike' || tag === 'del') return `\\sout{${horizontalInner}}`;
+  if (tag === 'a') {
+    const safeUrl = sanitizeHrefForLatex(attrs?.href);
+    return safeUrl ? `\\href{${safeUrl}}{\\textcolor{twBlue}{\\uline{${horizontalInner}}}}` : inner;
+  }
+  return inner;
+}
+
+function renderListNode(listNode) {
+  const env = listNode.tag === 'ol' ? 'enumerate' : 'itemize';
+  const items = [];
+  for (const child of listNode.children || []) {
+    if (child.type !== 'element' || child.tag !== 'li') continue;
+    const itemLatex = renderBlockSequence(child.children || [], { insideListItem: true }).trim();
+    if (itemLatex) {
+      items.push(`\\item\\relax ${itemLatex}`);
+    }
+  }
+  if (items.length === 0) return '';
+  return `\\begin{${env}}\n${items.join('\n')}\n\\end{${env}}\n`;
+}
+
+function renderPreNode(preNode) {
+  const rawCode = extractRawText(preNode.children || []).replace(/\r\n?/g, '\n');
+  const trimmedLines = rawCode.split('\n');
+  while (trimmedLines.length > 0 && !trimmedLines[0].trim()) trimmedLines.shift();
+  while (trimmedLines.length > 0 && !trimmedLines[trimmedLines.length - 1].trim()) {
+    trimmedLines.pop();
+  }
+  if (trimmedLines.length === 0) return '';
+
+  const formattedLines = trimmedLines.map((line) => {
+    const leadingSpaces = (/^[ ]+/.exec(line)?.[0] || '').length;
+    const indent = leadingSpaces > 0 ? `\\hspace*{${(leadingSpaces * 0.48).toFixed(2)}em}` : '';
+    const escapedRest = escapeLatex(line.slice(leadingSpaces));
+    return escapedRest || indent ? `${indent}${escapedRest}\\par` : '\\vspace{4pt}';
+  });
+
+  return `\\twCodeBlock{${formattedLines.join('\n')}}\n`;
+}
+
+function renderBlockSequence(nodes = [], { insideListItem = false } = {}) {
+  const parts = [];
+  let inlineBuf = [];
+
+  const flushInline = () => {
+    if (inlineBuf.length === 0) return;
+    const inlineLatex = renderInlineSequence(inlineBuf, { trimEnds: true });
+    inlineBuf = [];
+    if (inlineLatex) {
+      parts.push(insideListItem ? inlineLatex : `${inlineLatex}\\par\n`);
+    }
+  };
+
+  for (const node of nodes) {
+    if (!node) continue;
+    if (node.type === 'text' || (node.type === 'element' && !BLOCK_HTML_TAGS.has(node.tag))) {
+      inlineBuf.push(node);
+      continue;
+    }
+
+    flushInline();
+    const tag = node.tag;
+
+    if (tag === 'hr') {
+      parts.push('\\twRule\n');
+    } else if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4' || tag === 'h5' || tag === 'h6') {
+      const headingText = renderBlockSequence(node.children || [], { insideListItem: true }).trim();
+      if (headingText) {
+        const sizeCmd = tag === 'h1' ? '\\large' : tag === 'h2' ? '\\normalsize' : '\\small';
+        const align = getTextAlign(node.attrs);
+        const styled = `\\par\\vspace{3pt}{${sizeCmd}\\bfseries\\color{twTitle}${headingText}}`;
+        parts.push(wrapAlignment(styled, align));
+      }
+    } else if (tag === 'p' || tag === 'div' || tag === 'section' || tag === 'article') {
+      const hasBlockChildren = (node.children || []).some(
+        (ch) => ch.type === 'element' && BLOCK_HTML_TAGS.has(ch.tag)
+      );
+      if (hasBlockChildren) {
+        const nested = renderBlockSequence(node.children || [], { insideListItem });
+        if (nested) parts.push(nested);
+      } else {
+        const text = renderInlineSequence(node.children || [], { trimEnds: true });
+        if (text) {
+          if (insideListItem) {
+            parts.push(text);
+          } else {
+            parts.push(wrapAlignment(text, getTextAlign(node.attrs)));
+          }
+        }
+      }
+    } else if (tag === 'blockquote') {
+      const quoteBody = renderBlockSequence(node.children || [], { insideListItem: false }).trim();
+      if (quoteBody) {
+        const cleanQuote = quoteBody.replace(/(\\par\s*)+$/, '').trim();
+        if (cleanQuote) {
+          parts.push(`\\twQuote{${cleanQuote}}\n`);
+        }
+      }
+    } else if (tag === 'ul' || tag === 'ol') {
+      const listLatex = renderListNode(node);
+      if (listLatex) parts.push(listLatex);
+    } else if (tag === 'pre') {
+      const preLatex = renderPreNode(node);
+      if (preLatex) parts.push(preLatex);
+    }
+  }
+
+  flushInline();
+  return parts.join(insideListItem ? '\\par\n' : '');
+}
+
+function looksLikeHtml(str) {
+  return /<\/?(?:p|br|div|strong|b|em|i|u|s|strike|del|ul|ol|li|blockquote|h[1-6]|hr|code|pre|span|a)\b[^>]*>/i.test(
+    String(str || '')
+  );
+}
+
+function formatPlainTextToLatex(text) {
+  const raw = String(text || '').replace(/\r\n?/g, '\n').trim();
+  if (!raw) return '';
+  return raw
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => `${escapeLatex(line)}\\par`)
+    .join('\n');
+}
+
+function stripHtmlForMetrics(raw) {
+  return decodeHtmlEntities(String(raw || '').replace(/<[^>]+>/g, ' '))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Convierte HTML rico de TipTap (<p>, listas, citas, encabezados, enlaces, código)
+ * directamente a LaTeX seguro mediante árbol DOM, sin tokens intermedios.
  */
 export function htmlToLatex(html) {
   const raw = String(html || '').trim();
   if (!raw) return '';
-
-  const tokens = [];
-  const stashBlock = (latex) => {
-    const marker = `\n@@BLOCK_TOKEN_${tokens.length}@@\n`;
-    tokens.push(latex);
-    return marker;
-  };
-
-  let working = raw;
-
-  working = working.replace(/<hr\s*\/?>/gi, () => stashBlock('\\twRule\n'));
-
-  working = working.replace(/<h[1-3]\b[^>]*>([\s\S]*?)<\/h[1-3]>/gi, (_, inner) =>
-    stashBlock(`\\par\\vspace{4pt}{\\bfseries\\color{twTitle}${convertInlineHtmlToLatex(inner)}}\\par`)
-  );
-
-  working = working.replace(/<blockquote\b[^>]*>([\s\S]*?)<\/blockquote>/gi, (_, inner) => {
-    const cleanInner = inner.replace(/<\/?p\b[^>]*>/gi, ' ').trim();
-    return stashBlock(`\\twQuote{${convertInlineHtmlToLatex(cleanInner)}}\n`);
-  });
-
-  working = working.replace(/<(ul|ol)\b[^>]*>([\s\S]*?)<\/\1>/gi, (_, listTag, listBody) => {
-    const env = listTag.toLowerCase() === 'ol' ? 'enumerate' : 'itemize';
-    const items = [];
-    listBody.replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, (__, liInner) => {
-      const cleaned = liInner.replace(/<\/?p\b[^>]*>/gi, ' ').trim();
-      const text = convertInlineHtmlToLatex(cleaned);
-      if (text.trim()) {
-        items.push(`\\item ${text}`);
-      }
-      return '';
-    });
-    if (items.length === 0) return '';
-    return stashBlock(`\\begin{${env}}\n${items.join('\n')}\n\\end{${env}}\n`);
-  });
-
-  working = working.replace(/<p\b[^>]*>([\s\S]*?)<\/p>/gi, (_, inner) => {
-    const text = convertInlineHtmlToLatex(inner).trim();
-    return text ? stashBlock(`${text}\\par\n`) : '\n';
-  });
-
-  const leftover = convertInlineHtmlToLatex(working).trim();
-  const combined = `${leftover}`.replace(/@@BLOCK_TOKEN_(\d+)@@/g, (_, idx) => tokens[Number(idx)] || '');
-  return combined.replace(/\n{3,}/g, '\n\n').trim();
+  const nodes = parseHtml(raw);
+  const rendered = renderBlockSequence(nodes, { insideListItem: false }).trim();
+  return rendered.replace(/(\\par\s*)+$/, '\\par').trim();
 }
 
-function buildCoverLatex(payload) {
+export function buildCoverLatex(payload) {
   const title = escapeLatex(payload?.title || 'Mi diario');
   const subtitle = escapeLatex(payload?.subtitle || 'Exportación completa del diario personal');
   const ownerName = escapeLatex(payload?.ownerName || payload?.username || 'Propietario');
@@ -190,63 +536,88 @@ function buildCoverLatex(payload) {
   const summaryRows = summaryLines
     .map(
       (item) =>
-        `\\textbf{\\color{twTitle}${escapeLatex(item.label || '')}} & \\color{twBlueDeep}\\textbf{${escapeLatex(
-          String(item.value ?? '')
-        )}} \\\\`
+        `\\textbf{\\color{twTitle}${escapeLatex(item.label || '')}} & ` +
+        `\\twPill{${escapeLatex(String(item.value ?? ''))}} \\\\`
     )
     .join('\n');
 
   return `
 \\thispagestyle{cover}
-\\begin{tcolorbox}[
-  enhanced,
-  colback=twTopbar,
-  colframe=black,
-  boxrule=0.8pt,
-  arc=4pt,
-  left=14pt,right=14pt,top=14pt,bottom=14pt
-]
-  {\\color{twBlueBright}\\small\\bfseries MI DIARIO PERSONAL · ARCHIVO COMPLETO}
-  \\par\\vspace{6pt}
-  {\\color{white}\\Huge\\bfseries ${title}}
-  \\par\\vspace{4pt}
-  {\\color{twSky}\\large ${subtitle}}
-\\end{tcolorbox}
-
-\\vspace{10mm}
+\\twCoverBackdrop
+\\vspace*{12mm}
 
 \\begin{tcolorbox}[
   enhanced,
-  colback=twSubbarBg,
-  colframe=twCardBorder,
+  colback=white!65!twSky,
+  colframe=twSkyBorder,
   boxrule=0.8pt,
-  arc=4pt,
-  left=14pt,right=14pt,top=12pt,bottom=12pt
+  arc=6pt,
+  left=8pt,right=8pt,top=8pt,bottom=8pt,
+  shadow={0pt}{-2pt}{0pt}{twSkyDark}
 ]
-  \\textbf{\\color{twTitle}Autor:} ${ownerName} \\par
-  \\textbf{\\color{twTitle}Fecha de exportación:} ${exportedAt}
-  ${
-    summaryRows
-      ? `\\twRule
-         \\begin{tabularx}{\\linewidth}{@{}Xr@{}}
-         ${summaryRows}
-         \\end{tabularx}`
-      : ''
-  }
+  \\begin{tcolorbox}[
+    enhanced,
+    colback=white,
+    colframe=twCardBorder,
+    boxrule=0.8pt,
+    arc=4pt,
+    left=14pt,right=14pt,top=14pt,bottom=14pt,
+    title style={top color=twTopbarTop, bottom color=twTopbarBot},
+    titlerule=1.5pt,
+    titlerule style={twBlueBright},
+    toptitle=9pt,bottomtitle=9pt,lefttitle=14pt,righttitle=14pt,
+    title={%
+      {\\color{twBlueBright}\\small\\bfseries MI DIARIO PERSONAL · ARCHIVO COMPLETO}%
+      \\par\\vspace{4pt}%
+      {\\color{white}\\Huge\\bfseries ${title}}%
+      \\par\\vspace{3pt}%
+      {\\color{twSky}\\normalsize ${subtitle}}%
+    }
+  ]
+    \\twMetaBar{%
+      \\textbf{\\color{twTitle}Autor:} {\\color{twBlueDeep}\\textbf{${ownerName}}}%
+      \\hfill%
+      \\textbf{\\color{twTitle}Exportado:} {\\color{twMuted}${exportedAt}}%
+    }
+    ${
+      summaryRows
+        ? `\\vspace{4pt}
+           {\\small\\bfseries\\color{twMuted}RESUMEN DEL ARCHIVO}
+           \\par\\vspace{4pt}
+           \\begin{tabularx}{\\linewidth}{@{}Xr@{}}
+           ${summaryRows}
+           \\end{tabularx}`
+        : ''
+    }
+  \\end{tcolorbox}
 \\end{tcolorbox}
 
 \\vfill
 \\begin{center}
-  \\footnotesize\\color{twMuted}
-  Documento generado con LaTeX + Tectonic · Estética Twitter 2010
+  \\begin{tcolorbox}[
+    enhanced,
+    width=0.72\\linewidth,
+    colback=twPanelBg,
+    colframe=twCardBorder,
+    boxrule=0.6pt,
+    arc=4pt,
+    left=10pt,right=10pt,top=6pt,bottom=6pt,
+    halign=center
+  ]
+    \\footnotesize\\color{twBlueDeep}\\bfseries
+    Edición impresa del diario
+    \\par\\vspace{1pt}
+    \\normalfont\\color{twMuted}
+    Compilado con LaTeX + Tectonic
+  \\end{tcolorbox}
 \\end{center}
-\\newpage
+\\clearpage
 `;
 }
 
-function buildSectionsLatex(sections = []) {
+export function buildSectionsLatex(sections = []) {
   if (!Array.isArray(sections) || sections.length === 0) {
-    return '\\twSectionHeader{Diario vacío}{No hay registros para exportar.}{0 entradas}\n';
+    return '\\twSectionHeader{Diario vacío}{No hay registros para exportar.}{0 registros}\n';
   }
 
   return sections
@@ -265,32 +636,89 @@ function buildSectionsLatex(sections = []) {
         .map((entry) => {
           const entryTitle = escapeLatex(entry?.title || 'Entrada');
           const entryMeta = escapeLatex(entry?.meta || '');
-          const bodyLatex = entry?.html
-            ? htmlToLatex(entry.html)
-            : escapeLatex(entry?.body || '').replace(/\n+/g, '\\par\n');
+
+          let bodyLatex = '';
+          let rawMetricSource = '';
+          if (entry?.html && String(entry.html).trim()) {
+            bodyLatex = htmlToLatex(entry.html);
+            rawMetricSource = stripHtmlForMetrics(entry.html);
+          } else if (looksLikeHtml(entry?.body)) {
+            bodyLatex = htmlToLatex(entry.body);
+            rawMetricSource = stripHtmlForMetrics(entry.body);
+          } else {
+            bodyLatex = formatPlainTextToLatex(entry?.body);
+            rawMetricSource = String(entry?.body || '').trim();
+          }
 
           const extraLines = Array.isArray(entry?.details)
             ? entry.details
                 .filter((d) => d && (d.label || d.value))
                 .map(
                   (d) =>
-                    `\\textbf{\\color{twMuted}${escapeLatex(d.label || '')}:} ${escapeLatex(
+                    `\\textbf{\\color{twBlueDeep}${escapeLatex(d.label || '')}:} ${escapeLatex(
                       d.value || ''
                     )}`
                 )
-                .join(' \\par ')
+                .join(' \\hspace{10pt}·\\hspace{10pt} ')
             : '';
 
-          const fullBody = [extraLines, bodyLatex].filter(Boolean).join('\n\\twRule\n');
-          return `\\begin{twCard}{${entryTitle}}{${entryMeta}}\n${
+          const metaBox = extraLines ? `\\twMetaBar{${extraLines}}` : '';
+          const ratingBar = Number.isFinite(Number(entry?.ratingValue))
+            ? `\\twRatingBar{${Number(entry.ratingValue)}}{10}`
+            : '';
+
+          const fullBody = [metaBox, ratingBar, bodyLatex].filter(Boolean).join('\n');
+
+          const lineEstimate =
+            (rawMetricSource.match(/\n/g) || []).length +
+            (bodyLatex.match(/\\par|\\item/g) || []).length;
+          const isVeryLong = rawMetricSource.length > 1500 || lineEstimate > 26;
+          const cardEnv = isVeryLong ? 'twCardLong' : 'twCard';
+          const prefixNeed = isVeryLong ? '\\Needspace{45mm}\n' : '';
+
+          return `${prefixNeed}\\begin{${cardEnv}}{${entryTitle}}{${entryMeta}}\n${
             fullBody || '{\\footnotesize\\color{twMuted}Sin contenido adicional.}'
-          }\n\\end{twCard}`;
+          }\n\\end{${cardEnv}}`;
         })
         .join('\n');
 
       return `${header}\n${cards}\n`;
     })
-    .join('\n\\vspace{4mm}\n');
+    .join('\n\\clearpage\n');
+}
+
+export async function canDecodedUserExportPdf(decoded, firestoreDb = admin.firestore()) {
+  if (!decoded || !decoded.uid) return false;
+  if (
+    decoded.email &&
+    decoded.email_verified === true &&
+    decoded.email.trim().toLowerCase() === DEFAULT_OWNER_EMAIL
+  ) {
+    return true;
+  }
+  if (cachedOwnerUid && decoded.uid === cachedOwnerUid) {
+    return true;
+  }
+
+  try {
+    const snap = await firestoreDb.collection('users').doc(decoded.uid).get();
+    if (snap.exists) {
+      const userData = snap.data() || {};
+      if (userData.role === 'owner') {
+        cachedOwnerUid = decoded.uid;
+        return true;
+      }
+      if (userData.approved === true && userData.canExportPdf === true) {
+        return true;
+      }
+      return false;
+    }
+  } catch {
+    // Fallback al propietario resuelto si hay error transitorio consultando el perfil
+  }
+
+  const ownerUid = await resolveOwnerUid();
+  return Boolean(ownerUid && decoded.uid === ownerUid);
 }
 
 const app = express();
@@ -315,9 +743,9 @@ app.post('/export-pdf', async (req, res) => {
     return res.status(401).json({ error: 'Token inválido o expirado.' });
   }
 
-  const ownerUid = await resolveOwnerUid();
-  if (!ownerUid || decoded.uid !== ownerUid) {
-    return res.status(403).json({ error: 'Solo el propietario del diario puede exportar a PDF.' });
+  const allowed = await canDecodedUserExportPdf(decoded);
+  if (!allowed) {
+    return res.status(403).json({ error: 'No tienes permiso para exportar el diario a PDF.' });
   }
 
   const payload = req.body || {};

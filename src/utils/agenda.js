@@ -365,54 +365,6 @@ export function getActiveFreePeriod(schedule, isoDate = getTodayIso(), weekStart
   );
 }
 
-export function getScheduleAlternatingConfig(schedule) {
-  const raw = schedule?.alternatingWeeks;
-  const enabled = Boolean(raw?.enabled);
-  const referenceDate = parseIsoDate(raw?.referenceDate) ? String(raw.referenceDate).trim() : '';
-  return {
-    enabled,
-    referenceDate,
-    weekAEmpty: Boolean(raw?.weekAEmpty),
-    weekBEmpty: Boolean(raw?.weekBEmpty)
-  };
-}
-
-export function getAlternatingWeekForDate(schedule, isoDate = getTodayIso(), weekStartDay = 0) {
-  const cfg = getScheduleAlternatingConfig(schedule);
-  if (!cfg.enabled) return 'A';
-  const target = parseIsoDate(isoDate);
-  if (!target) return 'A';
-  const { startDate } = resolveScheduleRange(schedule, weekStartDay);
-  const refIso = cfg.referenceDate || startDate || isoDate;
-  const refParsed = parseIsoDate(refIso);
-  if (!refParsed) return 'A';
-
-  const refOffset = getDayOffsetFromWeekStart(
-    refParsed.year,
-    refParsed.month,
-    refParsed.day,
-    weekStartDay
-  );
-  const targetOffset = getDayOffsetFromWeekStart(
-    target.year,
-    target.month,
-    target.day,
-    weekStartDay
-  );
-  const refAnchor = shiftIsoDate(refIso, -refOffset);
-  const targetAnchor = shiftIsoDate(isoDate, -targetOffset);
-  const weekDiff = Math.round(daysBetweenIso(refAnchor, targetAnchor) / 7);
-  return ((weekDiff % 2) + 2) % 2 === 0 ? 'A' : 'B';
-}
-
-export function isAlternatingWeekEmpty(schedule, cycleWeek) {
-  const cfg = getScheduleAlternatingConfig(schedule);
-  if (!cfg.enabled) return false;
-  if (cycleWeek === 'A') return cfg.weekAEmpty;
-  if (cycleWeek === 'B') return cfg.weekBEmpty;
-  return false;
-}
-
 export function getActiveSchedulesForDate(schedules = [], isoDate = getTodayIso(), weekStartDay = 0) {
   return schedules.filter((sch) => isScheduleActiveOnDate(sch, isoDate, weekStartDay));
 }
@@ -833,13 +785,12 @@ export function formatAlternationSummary(alt) {
     return `Alternante · Semanas concretas (${listText})`;
   }
   if (alt.mode === 'overlap') {
-    return 'Alternante · En superposición (ambos visibles)';
+    return 'Alternante · Incierto';
   }
   return '';
 }
 
 function buildExpandedBlockItem(sub, slotObj, slotId, blockId, alternationMeta = null) {
-  const weekCycle = slotObj?.weekCycle === 'A' || slotObj?.weekCycle === 'B' ? slotObj.weekCycle : 'all';
   return {
     id: blockId,
     slotId,
@@ -848,12 +799,12 @@ function buildExpandedBlockItem(sub, slotObj, slotId, blockId, alternationMeta =
     startMin: Math.max(0, Math.min(1410, Number(slotObj.startMin) || 480)),
     endMin: Math.max(30, Math.min(1440, Number(slotObj.endMin) || 540)),
     title: String(sub.title || 'Bloque').trim() || 'Bloque',
+    shortTitle: typeof sub.shortTitle === 'string' ? sub.shortTitle.trim() : '',
     group: typeof sub.group === 'string' ? sub.group.trim() : '',
     room: typeof slotObj.room === 'string' ? slotObj.room.trim() : '',
     details: typeof sub.details === 'string' ? sub.details.trim() : '',
     color: sub.color || '#0084B4',
     notifyEnabled: Boolean(sub.notifyEnabled),
-    weekCycle,
     subject: sub,
     alternation: alternationMeta
   };
@@ -861,8 +812,8 @@ function buildExpandedBlockItem(sub, slotObj, slotId, blockId, alternationMeta =
 
 /**
  * Expande las asignaturas de la variante resuelta y sus franjas horarias en bloques
- * listos para layout/renderizado, evaluando semanas alternas (A/B o vacías),
- * horarios alternantes por semana del periodo, días libres y ventana operativa.
+ * listos para layout/renderizado, evaluando horarios alternantes por semana del periodo
+ * (con soporte para marcar uno de los dos lados vacío), días libres y ventana operativa.
  */
 export function expandScheduleBlocks(schedule, options = {}) {
   if (!schedule) return [];
@@ -871,7 +822,6 @@ export function expandScheduleBlocks(schedule, options = {}) {
     weekNumber = null,
     isoDate = null,
     weekStartDay = 0,
-    cycleWeek = null,
     respectFreePeriods = false,
     respectOperatingWindow = false,
     includeAllAlternating = false
@@ -879,20 +829,6 @@ export function expandScheduleBlocks(schedule, options = {}) {
 
   if (isoDate && respectFreePeriods && isDateInRawFreePeriod(schedule, isoDate)) {
     return [];
-  }
-
-  const altCfg = getScheduleAlternatingConfig(schedule);
-  const resolvedCycleWeek =
-    cycleWeek === 'A' || cycleWeek === 'B'
-      ? cycleWeek
-      : altCfg.enabled
-      ? getAlternatingWeekForDate(schedule, isoDate || getTodayIso(), weekStartDay)
-      : null;
-
-  if (!includeAllAlternating && altCfg.enabled && resolvedCycleWeek) {
-    if (isAlternatingWeekEmpty(schedule, resolvedCycleWeek)) {
-      return [];
-    }
   }
 
   const resolvedVariant = resolveScheduleVariant(schedule, variantId);
@@ -927,25 +863,17 @@ export function expandScheduleBlocks(schedule, options = {}) {
       for (let sIdx = 0; sIdx < sub.slots.length; sIdx++) {
         const slot = sub.slots[sIdx];
         if (!slot) continue;
-        const slotCycle = slot.weekCycle === 'A' || slot.weekCycle === 'B' ? slot.weekCycle : 'all';
-        if (
-          !includeAllAlternating &&
-          altCfg.enabled &&
-          resolvedCycleWeek &&
-          slotCycle !== 'all' &&
-          slotCycle !== resolvedCycleWeek
-        ) {
-          continue;
-        }
 
         const slotId = String(slot.id || `${sub.id}-slot-${sIdx}`);
         const alt = slot.alternation;
 
         if (
           alt &&
-          alt.secondary &&
+          (alt.secondary || alt.secondaryEmpty) &&
           (alt.mode === 'interleaved' || alt.mode === 'specific_weeks' || alt.mode === 'overlap')
         ) {
+          const primaryEmpty = Boolean(alt.primaryEmpty);
+          const secondaryEmpty = Boolean(alt.secondaryEmpty) && !primaryEmpty;
           const overrideWeeks = Array.isArray(alt.overrideWeeks)
             ? alt.overrideWeeks.map((n) => Number(n)).filter((n) => Number.isFinite(n) && n >= 1)
             : [];
@@ -953,15 +881,14 @@ export function expandScheduleBlocks(schedule, options = {}) {
             dayOfWeek: Math.max(0, Math.min(6, Number(slot.dayOfWeek) || 0)),
             startMin: Math.max(0, Math.min(1410, Number(slot.startMin) || 480)),
             endMin: Math.max(30, Math.min(1440, Number(slot.endMin) || 540)),
-            room: typeof slot.room === 'string' ? slot.room.trim() : '',
-            weekCycle: slotCycle
+            room: typeof slot.room === 'string' ? slot.room.trim() : ''
           };
+          const rawSec = alt.secondary || {};
           const secondarySlot = {
-            dayOfWeek: Math.max(0, Math.min(6, Number(alt.secondary.dayOfWeek) || 0)),
-            startMin: Math.max(0, Math.min(1410, Number(alt.secondary.startMin) || 480)),
-            endMin: Math.max(30, Math.min(1440, Number(alt.secondary.endMin) || 540)),
-            room: typeof alt.secondary.room === 'string' ? alt.secondary.room.trim() : '',
-            weekCycle: slotCycle
+            dayOfWeek: Math.max(0, Math.min(6, Number(rawSec.dayOfWeek ?? slot.dayOfWeek) || 0)),
+            startMin: Math.max(0, Math.min(1410, Number(rawSec.startMin ?? slot.startMin) || 480)),
+            endMin: Math.max(30, Math.min(1440, Number(rawSec.endMin ?? slot.endMin) || 540)),
+            room: typeof rawSec.room === 'string' ? rawSec.room.trim() : ''
           };
 
           const metaBase = {
@@ -969,55 +896,69 @@ export function expandScheduleBlocks(schedule, options = {}) {
             weekNumber: effectiveWeek,
             overrideWeeks,
             primarySlot,
-            secondarySlot
+            secondarySlot,
+            primaryEmpty,
+            secondaryEmpty
           };
 
           if (includeAllAlternating || alt.mode === 'overlap') {
-            expanded.push(
-              buildExpandedBlockItem(sub, primarySlot, slotId, `${slotId}-A`, {
-                ...metaBase,
-                side: 'A'
-              })
-            );
-            expanded.push(
-              buildExpandedBlockItem(sub, secondarySlot, slotId, `${slotId}-B`, {
-                ...metaBase,
-                side: 'B'
-              })
-            );
+            if (!primaryEmpty) {
+              expanded.push(
+                buildExpandedBlockItem(sub, primarySlot, slotId, `${slotId}-A`, {
+                  ...metaBase,
+                  side: 'A'
+                })
+              );
+            }
+            if (!secondaryEmpty) {
+              expanded.push(
+                buildExpandedBlockItem(sub, secondarySlot, slotId, `${slotId}-B`, {
+                  ...metaBase,
+                  side: 'B'
+                })
+              );
+            }
           } else if (alt.mode === 'interleaved') {
             const usePrimary = effectiveWeek % 2 === 1;
-            const chosen = usePrimary ? primarySlot : secondarySlot;
-            expanded.push(
-              buildExpandedBlockItem(
-                sub,
-                chosen,
-                slotId,
-                `${slotId}-${usePrimary ? 'A' : 'B'}`,
-                {
+            if (usePrimary) {
+              if (!primaryEmpty) {
+                expanded.push(
+                  buildExpandedBlockItem(sub, primarySlot, slotId, `${slotId}-A`, {
+                    ...metaBase,
+                    side: 'A'
+                  })
+                );
+              }
+            } else if (!secondaryEmpty) {
+              expanded.push(
+                buildExpandedBlockItem(sub, secondarySlot, slotId, `${slotId}-B`, {
                   ...metaBase,
-                  side: usePrimary ? 'A' : 'B'
-                }
-              )
-            );
+                  side: 'B'
+                })
+              );
+            }
           } else {
             const useSecondary = overrideWeeks.includes(effectiveWeek);
-            const chosen = useSecondary ? secondarySlot : primarySlot;
-            expanded.push(
-              buildExpandedBlockItem(
-                sub,
-                chosen,
-                slotId,
-                `${slotId}-${useSecondary ? 'B' : 'A'}`,
-                {
+            if (useSecondary) {
+              if (!secondaryEmpty) {
+                expanded.push(
+                  buildExpandedBlockItem(sub, secondarySlot, slotId, `${slotId}-B`, {
+                    ...metaBase,
+                    side: 'B'
+                  })
+                );
+              }
+            } else if (!primaryEmpty) {
+              expanded.push(
+                buildExpandedBlockItem(sub, primarySlot, slotId, `${slotId}-A`, {
                   ...metaBase,
-                  side: useSecondary ? 'B' : 'A'
-                }
-              )
-            );
+                  side: 'A'
+                })
+              );
+            }
           }
         } else {
-          expanded.push(buildExpandedBlockItem(sub, { ...slot, weekCycle: slotCycle }, slotId, slotId, null));
+          expanded.push(buildExpandedBlockItem(sub, slot, slotId, slotId, null));
         }
       }
     }
@@ -1026,23 +967,9 @@ export function expandScheduleBlocks(schedule, options = {}) {
 
   const legacy = Array.isArray(schedule.blocks) ? schedule.blocks : [];
   const legacyExpanded = legacy
-    .filter((blk) => {
-      if (!blk) return false;
-      const bCycle = blk.weekCycle === 'A' || blk.weekCycle === 'B' ? blk.weekCycle : 'all';
-      if (
-        !includeAllAlternating &&
-        altCfg.enabled &&
-        resolvedCycleWeek &&
-        bCycle !== 'all' &&
-        bCycle !== resolvedCycleWeek
-      ) {
-        return false;
-      }
-      return true;
-    })
+    .filter(Boolean)
     .map((blk, idx) => {
       const id = String(blk.id || `blk-${idx}`);
-      const bCycle = blk.weekCycle === 'A' || blk.weekCycle === 'B' ? blk.weekCycle : 'all';
       return {
         id,
         slotId: String(blk.slotId || id),
@@ -1051,11 +978,11 @@ export function expandScheduleBlocks(schedule, options = {}) {
         startMin: Math.max(0, Math.min(1410, Number(blk.startMin) || 480)),
         endMin: Math.max(30, Math.min(1440, Number(blk.endMin) || 540)),
         title: String(blk.title || 'Bloque').trim() || 'Bloque',
+        shortTitle: typeof blk.shortTitle === 'string' ? blk.shortTitle.trim() : '',
         group: typeof blk.group === 'string' ? blk.group.trim() : '',
         room: typeof blk.room === 'string' ? blk.room.trim() : '',
         details: typeof blk.details === 'string' ? blk.details.trim() : '',
         color: blk.color || '#0084B4',
-        weekCycle: bCycle,
         subject: null,
         alternation: null
       };
@@ -1116,10 +1043,10 @@ export function formatNextClassOutOfOperationLabel(todayIso, targetIso, weekStar
 }
 
 /**
- * Resolución unificada del estado en vivo de un horario fijo cruzando en orden:
+ * Resolución unificada del estado en vivo de un horario fijo cruzando:
  * (1) vigencia de horas/días operativos,
- * (2) periodos libres nombrados,
- * (3) ciclo de semanas alternas (activa vs. vacía).
+ * (2) periodos libres nombrados, y
+ * (3) bloques efectivos del día (incluidos alternantes).
  */
 export function resolveScheduleLiveState(
   schedule,
@@ -1128,7 +1055,6 @@ export function resolveScheduleLiveState(
   const todayIso = getTodayIso(now);
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
   const operatingConfig = getScheduleOperatingConfig(schedule);
-  const alternatingConfig = getScheduleAlternatingConfig(schedule);
 
   if (!schedule) {
     return {
@@ -1136,10 +1062,7 @@ export function resolveScheduleLiveState(
       inOperation: false,
       outOfOperationReason: 'none',
       operatingConfig,
-      alternatingConfig,
       activeFreePeriod: null,
-      currentCycleWeek: null,
-      isEmptyAlternatingWeek: false,
       currentClass: null,
       nextClass: null,
       nextClassLabel: '',
@@ -1155,10 +1078,7 @@ export function resolveScheduleLiveState(
       inOperation: false,
       outOfOperationReason: isUpcoming ? 'upcoming' : 'past',
       operatingConfig,
-      alternatingConfig,
       activeFreePeriod: null,
-      currentCycleWeek: null,
-      isEmptyAlternatingWeek: false,
       currentClass: null,
       nextClass: null,
       nextClassLabel: '',
@@ -1179,16 +1099,8 @@ export function resolveScheduleLiveState(
   // 2. Periodos libres nombrados (solo aplica dentro del periodo general)
   const activeFreePeriod = getActiveFreePeriod(schedule, todayIso, weekStartDay);
 
-  // 3. Ciclo de semanas alternas (Semana A / B)
-  const currentCycleWeek = alternatingConfig.enabled
-    ? getAlternatingWeekForDate(schedule, todayIso, weekStartDay)
-    : null;
-  const isEmptyAlternatingWeek = alternatingConfig.enabled
-    ? isAlternatingWeekEmpty(schedule, currentCycleWeek)
-    : false;
-
   const todayBlocks =
-    isOperatingDay && !activeFreePeriod && !isEmptyAlternatingWeek
+    isOperatingDay && !activeFreePeriod
       ? expandScheduleBlocks(schedule, {
           variantId,
           isoDate: todayIso,
@@ -1200,8 +1112,7 @@ export function resolveScheduleLiveState(
           .sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin)
       : [];
 
-  const inOperation =
-    isOperatingDay && isOperatingTime && !activeFreePeriod && !isEmptyAlternatingWeek;
+  const inOperation = isOperatingDay && isOperatingTime && !activeFreePeriod;
 
   let currentClass = null;
   let nextClassToday = null;
@@ -1257,8 +1168,6 @@ export function resolveScheduleLiveState(
     outOfOperationReason = 'free_period';
   } else if (!isOperatingDay) {
     outOfOperationReason = 'non_operating_day';
-  } else if (isEmptyAlternatingWeek) {
-    outOfOperationReason = 'empty_alternating_week';
   } else if (!isOperatingTime) {
     outOfOperationReason = 'outside_hours';
   }
@@ -1277,10 +1186,7 @@ export function resolveScheduleLiveState(
     inOperation,
     outOfOperationReason,
     operatingConfig,
-    alternatingConfig,
     activeFreePeriod,
-    currentCycleWeek,
-    isEmptyAlternatingWeek,
     currentClass,
     nextClass,
     nextClassLabel,
@@ -1509,6 +1415,15 @@ export function computeOverlapLayout(timedItems = []) {
  * y, opcionalmente, garantizando incluir un minuto específico (ej. hora actual).
  */
 export function computeAutoFitTimeRange(items = [], options = {}) {
+  const rawMinSpan = Number(options?.minSpan);
+  const minSpan = Number.isFinite(rawMinSpan) ? Math.max(60, Math.min(1440, rawMinSpan)) : 360;
+  const emptyStart = Number(options?.emptyRange?.startMin);
+  const emptyEnd = Number(options?.emptyRange?.endMin);
+  const hasEmptyRange =
+    Number.isFinite(emptyStart) &&
+    Number.isFinite(emptyEnd) &&
+    emptyEnd > emptyStart;
+
   const rawInclude = options?.includeMinute;
   const hasInclude =
     rawInclude !== null &&
@@ -1520,8 +1435,8 @@ export function computeAutoFitTimeRange(items = [], options = {}) {
 
   const timed = items.filter((item) => !item?.allDay && Number.isFinite(Number(item?.startMin)));
   if (timed.length === 0) {
-    let startMin = 7 * 60;
-    let endMin = 21 * 60;
+    let startMin = hasEmptyRange ? Math.max(0, emptyStart) : 7 * 60;
+    let endMin = hasEmptyRange ? Math.min(1440, emptyEnd) : 21 * 60;
     if (includeMinute !== null) {
       startMin = Math.min(startMin, Math.max(0, Math.floor(includeMinute / 30) * 30 - 30));
       endMin = Math.max(endMin, Math.min(1440, Math.ceil(includeMinute / 30) * 30 + 30));
@@ -1546,13 +1461,13 @@ export function computeAutoFitTimeRange(items = [], options = {}) {
   let startMin = Math.max(0, Math.floor(minStart / 30) * 30 - 30);
   let endMin = Math.min(1440, Math.ceil(maxEnd / 30) * 30 + 30);
 
-  if (endMin - startMin < 360) {
-    const deficit = 360 - (endMin - startMin);
+  if (endMin - startMin < minSpan) {
+    const deficit = minSpan - (endMin - startMin);
     const addBefore = Math.min(startMin, Math.floor(deficit / 60) * 30);
     startMin -= addBefore;
-    endMin = Math.min(1440, startMin + 360);
-    if (endMin - startMin < 360) {
-      startMin = Math.max(0, endMin - 360);
+    endMin = Math.min(1440, startMin + minSpan);
+    if (endMin - startMin < minSpan) {
+      startMin = Math.max(0, endMin - minSpan);
     }
   }
 

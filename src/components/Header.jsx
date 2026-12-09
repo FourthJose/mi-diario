@@ -22,6 +22,7 @@ export default function Header({
   thoughtsCount,
   editMode = false,
   canEditDiary = false,
+  canExportPdf = false,
   exportingPdf = false,
   pdfExportStage = '',
   userProfile = null,
@@ -94,7 +95,7 @@ export default function Header({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 py-1 lg:py-0 shrink-0 lg:justify-self-end">
-            {userProfile?.role === 'owner' && onExportPdf && (
+            {canExportPdf && onExportPdf && (
               <button
                 type="button"
                 disabled={exportingPdf}

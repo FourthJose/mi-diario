@@ -1,6 +1,6 @@
 \documentclass[10.5pt,letterpaper]{article}
 
-\usepackage[top=22mm,bottom=20mm,left=17mm,right=17mm,headheight=14pt,headsep=8mm,footskip=10mm]{geometry}
+\usepackage[top=23mm,bottom=21mm,left=16mm,right=16mm,headheight=16pt,headsep=8mm,footskip=10mm]{geometry}
 \usepackage{fontspec}
 \usepackage[spanish]{babel}
 \usepackage{xcolor}
@@ -10,117 +10,240 @@
 \usepackage{enumitem}
 \usepackage{tabularx}
 \usepackage{needspace}
+\usepackage[normalem]{ulem}
 \usepackage[hidelinks]{hyperref}
+\usepackage{hyperref}
 
-% Fuente equivalente a Twitter 2010 ('Helvetica Neue', Helvetica, Arial)
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    urlcolor=cyan,
+    citecolor=green
+}
+
+% Tipografía clásica Twitter 2010 ('Helvetica Neue', Helvetica, Arial)
 \setmainfont{Liberation Sans}[
   BoldFont = Liberation Sans Bold,
   ItalicFont = Liberation Sans Italic,
   BoldItalicFont = Liberation Sans Bold Italic
 ]
+\setmonofont{Liberation Mono}[Scale=0.88]
 
 % Paleta oficial Twitter 2010 extraída de src/index.css
 \definecolor{twSky}{HTML}{C0DEED}
+\definecolor{twSkyMid}{HTML}{B4D8EA}
 \definecolor{twSkyDark}{HTML}{8EC1DA}
 \definecolor{twSkyLight}{HTML}{E4F1F8}
+\definecolor{twSkyBorder}{HTML}{5D9BBD}
+\definecolor{twSubbarTop}{HTML}{F7FBFD}
+\definecolor{twSubbarBot}{HTML}{ECF5FA}
+\definecolor{twTopbarTop}{HTML}{414141}
+\definecolor{twTopbarBot}{HTML}{1A1A1A}
 \definecolor{twBlue}{HTML}{0084B4}
 \definecolor{twBlueBright}{HTML}{24AEE8}
-\definecolor{twBlueDeep}{HTML}{056DA1}
-\definecolor{twTopbar}{HTML}{2A2A2A}
+\definecolor{twBlueTop}{HTML}{48C6F5}
+\definecolor{twBlueDeep}{HTML}{0585C4}
+\definecolor{twBlueBorder}{HTML}{0573B0}
+\definecolor{twBlueDarkText}{HTML}{046296}
 \definecolor{twCardBorder}{HTML}{B6CFDD}
+\definecolor{twHeaderBorder}{HTML}{C2DAE6}
 \definecolor{twPanelBg}{HTML}{EDF6FA}
-\definecolor{twSubbarBg}{HTML}{F4FAFD}
+\definecolor{twShadow}{HTML}{CBDCE6}
 \definecolor{twText}{HTML}{333333}
 \definecolor{twTitle}{HTML}{222222}
 \definecolor{twMuted}{HTML}{667788}
 \definecolor{twGoldBg}{HTML}{FFF8DF}
 \definecolor{twGoldBorder}{HTML}{E5CE82}
 \definecolor{twGoldText}{HTML}{7A5908}
+\definecolor{twTrackBg}{HTML}{DEE8EE}
 
 \color{twText}
 \setlength{\parindent}{0pt}
-\setlength{\parskip}{4pt}
-\setlist[itemize]{leftmargin=14pt,topsep=3pt,itemsep=2pt,parsep=0pt}
-\setlist[enumerate]{leftmargin=16pt,topsep=3pt,itemsep=2pt,parsep=0pt}
+\setlength{\parskip}{4.5pt}
+\setlist[itemize]{leftmargin=14pt,topsep=3pt,itemsep=2pt,parsep=1pt}
+\setlist[enumerate]{leftmargin=16pt,topsep=3pt,itemsep=2pt,parsep=1pt}
 
-% Estilo 1: Portada limpia sin cabeceras ni pies
+% Fondo celeste con nubes y barra oscura estilo .tw-sky-bg + .tw-topbar para portada
+\newcommand{\twCoverBackdrop}{%
+  \begin{tikzpicture}[remember picture, overlay]
+    % Cielo Twitter 2010
+    \fill[twSky] (current page.north west) rectangle (current page.south east);
+    \shade[top color=twSkyDark, bottom color=twSky]
+      (current page.north west) rectangle ([yshift=-115mm]current page.north east);
+    % Nubes vectoriales suaves (inspiradas en .tw-sky-bg)
+    \fill[twSkyLight, opacity=0.65]
+      ([xshift=34mm, yshift=-44mm]current page.north west) ellipse [x radius=24mm, y radius=8mm]
+      ([xshift=108mm, yshift=-39mm]current page.north west) ellipse [x radius=29mm, y radius=9mm]
+      ([xshift=176mm, yshift=-46mm]current page.north west) ellipse [x radius=24mm, y radius=7.5mm];
+    \fill[white, opacity=0.80]
+      ([xshift=22mm, yshift=-38mm]current page.north west) circle (7.5mm)
+      ([xshift=31mm, yshift=-34mm]current page.north west) circle (9.5mm)
+      ([xshift=42mm, yshift=-36mm]current page.north west) circle (8.2mm)
+      ([xshift=50mm, yshift=-40mm]current page.north west) circle (6.2mm)
+      ([xshift=94mm, yshift=-34mm]current page.north west) circle (8mm)
+      ([xshift=105mm, yshift=-29mm]current page.north west) circle (11mm)
+      ([xshift=117mm, yshift=-32mm]current page.north west) circle (9mm)
+      ([xshift=126mm, yshift=-36mm]current page.north west) circle (6.5mm)
+      ([xshift=163mm, yshift=-40mm]current page.north west) circle (7mm)
+      ([xshift=173mm, yshift=-35mm]current page.north west) circle (9mm)
+      ([xshift=183mm, yshift=-38mm]current page.north west) circle (7.8mm);
+    % Barra superior oscura brillante (.tw-topbar)
+    \shade[top color=twTopbarTop, bottom color=twTopbarBot]
+      (current page.north west) rectangle ([yshift=-11mm]current page.north east);
+    \draw[twBlueBright, line width=1pt]
+      ([yshift=-11mm]current page.north west) -- ([yshift=-11mm]current page.north east);
+    \node[anchor=west, text=white, font=\bfseries\small]
+      at ([xshift=16mm, yshift=-5.5mm]current page.north west)
+      {\textcolor{twBlueBright}{@} Diario de Jose \textcolor{twSkyDark}{\footnotesize\normalfont · Archivo personal}};
+    \node[anchor=east, text=twSky, font=\footnotesize\bfseries]
+      at ([xshift=-16mm, yshift=-5.5mm]current page.north east)
+      {Resumen en PDF de mi diario personal};
+  \end{tikzpicture}%
+}
+
+% Estilo 1: Portada limpia sin encabezados ni pies estándar
 \fancypagestyle{cover}{%
   \fancyhf{}%
   \renewcommand{\headrulewidth}{0pt}%
   \renewcommand{\footrulewidth}{0pt}%
 }
 
-% Estilo 2: Páginas interiores estilo panel retro Twitter 2010
+% Estilo 2: Páginas interiores retro Twitter 2010
 \fancypagestyle{diary}{%
   \fancyhf{}%
-  \fancyhead[L]{\small\bfseries\color{twBlue}Mi diario \textcolor{twMuted}{\footnotesize\normalfont · Archivo personal}}%
-  \fancyhead[R]{\footnotesize\bfseries\color{twMuted}\leftmark}%
-  \fancyfoot[L]{\footnotesize\color{twMuted}Exportación oficial · Estética Twitter 2010}%
-  \fancyfoot[R]{\footnotesize\bfseries\color{twMuted}Página \thepage\ de \pageref{LastPage}}%
-  \renewcommand{\headrulewidth}{0.7pt}%
-  \renewcommand{\headrule}{\hbox to\headwidth{\color{twCardBorder}\leaders\hrule height \headrulewidth\hfill}}%
+  \fancyhead[L]{%
+    \begin{tikzpicture}[remember picture, overlay]
+      \shade[left color=twSkyDark, right color=twBlueBright]
+        (current page.north west) rectangle ([yshift=-2.6mm]current page.north east);
+      \draw[twBlueBorder, line width=0.5pt]
+        ([yshift=-2.6mm]current page.north west) -- ([yshift=-2.6mm]current page.north east);
+    \end{tikzpicture}%
+    \small\bfseries\color{twBlue}Mi diario%
+    \hspace{4pt}{\footnotesize\normalfont\color{twMuted}· Archivo personal}%
+  }%
+  \fancyhead[R]{%
+    \tcbox[
+      on line,
+      boxsep=1.5pt,left=5pt,right=5pt,top=1pt,bottom=1pt,
+      colback=twPanelBg,colframe=twCardBorder,boxrule=0.5pt,arc=2.5pt
+    ]{\footnotesize\bfseries\color{twBlueDeep}\leftmark}%
+  }%
+  \fancyfoot[L]{\footnotesize\color{twMuted}Exportación desde \url{diariodejose.pages.dev}}%
+  \fancyfoot[R]{%
+    \tcbox[
+      on line,
+      boxsep=1.2pt,left=5pt,right=5pt,top=1pt,bottom=1pt,
+      colback=twSubbarTop,colframe=twCardBorder,boxrule=0.5pt,arc=2.5pt
+    ]{\footnotesize\bfseries\color{twMuted}Página \thepage\ de \pageref{LastPage}}%
+  }%
+  \renewcommand{\headrulewidth}{0.8pt}%
+  \renewcommand{\headrule}{\hbox to\headwidth{\color{twSkyDark}\leaders\hrule height \headrulewidth\hfill}}%
   \renewcommand{\footrulewidth}{0.6pt}%
   \renewcommand{\footrule}{\hbox to\headwidth{\color{twCardBorder}\leaders\hrule height \footrulewidth\hfill}}%
 }
 
 \pagestyle{diary}
 
-% Cabecera de sección estilo .tw-panel-header
+% Pastilla azul brillante estilo .tw-btn-primary
+\newcommand{\twPill}[1]{%
+  \tcbox[
+    on line,
+    enhanced,
+    boxsep=1.5pt,left=6pt,right=6pt,top=1.5pt,bottom=1.5pt,
+    colframe=twBlueBorder,
+    boxrule=0.6pt,
+    arc=3pt,
+    interior style={top color=twBlueTop, bottom color=twBlueDeep}
+  ]{\footnotesize\bfseries\color{white}#1}%
+}
+
+% Cabecera de sección estilo .tw-panel-header (siempre al inicio de página de sección)
 \newcommand{\twSectionHeader}[3]{%
-  \Needspace{42mm}%
+  \Needspace{45mm}%
   \markboth{#1}{#1}%
   \begin{tcolorbox}[
     enhanced,
-    colback=twSkyLight,
-    colframe=twCardBorder,
+    colframe=twHeaderBorder,
     boxrule=0.8pt,
-    arc=3pt,
-    left=10pt,right=10pt,top=8pt,bottom=8pt,
-    before skip=10pt,after skip=8pt,
-    borderline north={1.6pt}{0pt}{twBlue}
+    arc=4pt,
+    left=11pt,right=11pt,top=9pt,bottom=9pt,
+    before skip=0pt,after skip=9pt,
+    interior style={top color=twSubbarTop, bottom color=twSkyLight},
+    borderline north={2pt}{0pt}{twBlue},
+    shadow={0pt}{-1.2pt}{0pt}{twShadow}
   ]
-    {\large\bfseries\color{twTitle}#1}%
-    \hfill
-    {\footnotesize\bfseries\color{twBlueDeep}#3}%
+    \noindent{\Large\bfseries\color{twTitle}#1}\hfill\twPill{#3}\par
     \if\relax\detokenize{#2}\relax\else
-      \par\vspace{2pt}%
+      \par\vspace{3pt}%
       {\small\color{twMuted}#2}%
     \fi
   \end{tcolorbox}%
 }
 
-% Tarjeta de entrada estilo .tw-card
+% Tarjeta indivisible por defecto (.tw-card) — si no cabe en la página actual pasa completa a la siguiente
 \newtcolorbox{twCard}[2]{%
   enhanced,
-  breakable,
   colback=white,
   colframe=twCardBorder,
-  boxrule=0.65pt,
-  arc=3pt,
-  left=9pt,right=9pt,top=6pt,bottom=7pt,
-  before skip=4pt,after skip=6pt,
-  attach boxed title to top left={yshift=-0.5pt,xshift=0pt},
-  colbacktitle=twSubbarBg,
+  boxrule=0.75pt,
+  arc=4pt,
+  left=10pt,right=10pt,top=7pt,bottom=8pt,
+  before skip=5pt,after skip=8pt,
   coltitle=twTitle,
-  boxed title style={
-    frame hidden,
-    borderline south={0.6pt}{0pt}{twCardBorder},
-    arc=2pt,
-    left=8pt,right=8pt,top=4pt,bottom=4pt
-  },
-  title={\small\bfseries #1\if\relax\detokenize{#2}\relax\else\hspace{6pt}{\footnotesize\normalfont\color{twMuted}#2}\fi}
+  title style={top color=twSubbarTop, bottom color=twSkyLight},
+  titlerule=0.65pt,
+  titlerule style={twHeaderBorder},
+  toptitle=5pt,bottomtitle=5pt,
+  lefttitle=10pt,righttitle=10pt,
+  shadow={0pt}{-1.1pt}{0pt}{twShadow},
+  title={\small\bfseries\color{twTitle}#1\if\relax\detokenize{#2}\relax\else\hfill{\footnotesize\normalfont\color{twMuted}#2}\fi}
 }
 
-% Bloque de cita / destacado
+% Tarjeta divisible únicamente para entradas extensas que superen una página
+\newtcolorbox{twCardLong}[2]{%
+  enhanced,
+  breakable,
+  pad at break*=5pt,
+  colback=white,
+  colframe=twCardBorder,
+  boxrule=0.75pt,
+  arc=4pt,
+  left=10pt,right=10pt,top=7pt,bottom=8pt,
+  before skip=5pt,after skip=8pt,
+  coltitle=twTitle,
+  title style={top color=twSubbarTop, bottom color=twSkyLight},
+  titlerule=0.65pt,
+  titlerule style={twHeaderBorder},
+  toptitle=5pt,bottomtitle=5pt,
+  lefttitle=10pt,righttitle=10pt,
+  shadow={0pt}{-1.1pt}{0pt}{twShadow},
+  title={\small\bfseries\color{twTitle}#1\if\relax\detokenize{#2}\relax\else\hfill{\footnotesize\normalfont\color{twMuted}#2}\fi}
+}
+
+% Sub-barra de metadatos estilo .tw-subbar
+\newcommand{\twMetaBar}[1]{%
+  \begin{tcolorbox}[
+    enhanced,
+    colback=twSubbarTop,
+    colframe=twHeaderBorder,
+    boxrule=0.55pt,
+    arc=2.5pt,
+    left=7pt,right=7pt,top=4pt,bottom=4pt,
+    before skip=0pt,after skip=5pt
+  ]
+    \footnotesize\color{twText}#1
+  \end{tcolorbox}%
+}
+
+% Bloque de cita estilo Twitter retro
 \newcommand{\twQuote}[1]{%
   \begin{tcolorbox}[
     enhanced,
-    breakable,
     colback=twPanelBg,
-    colframe=twSkyDark,
-    boxrule=0pt,
-    borderline west={2.4pt}{0pt}{twBlue},
-    arc=1pt,
+    colframe=twHeaderBorder,
+    boxrule=0.4pt,
+    borderline west={2.6pt}{0pt}{twBlue},
+    arc=2pt,
     left=8pt,right=8pt,top=5pt,bottom=5pt,
     before skip=4pt,after skip=4pt
   ]
@@ -128,8 +251,43 @@
   \end{tcolorbox}%
 }
 
+% Código inline y bloque de código
+\newcommand{\twInlineCode}[1]{{\ttfamily\small\color{twBlueDarkText}#1}}
+
+\newcommand{\twCodeBlock}[1]{%
+  \begin{tcolorbox}[
+    enhanced,
+    colback=twSubbarTop,
+    colframe=twCardBorder,
+    boxrule=0.5pt,
+    arc=2.5pt,
+    left=7pt,right=7pt,top=5pt,bottom=5pt,
+    before skip=4pt,after skip=4pt
+  ]
+    \ttfamily\footnotesize\color{twTitle}#1
+  \end{tcolorbox}%
+}
+
+% Barra visual retro de rating (.tw-progress-track + .tw-progress-fill)
+\newcommand{\twRatingBar}[2]{%
+  \begingroup
+  \begin{tikzpicture}[baseline={(0,-1pt)}]
+    \pgfmathsetmacro{\twPct}{max(0, min(1, (#1)/(#2)))}%
+    \pgfmathsetmacro{\twFillW}{56 * \twPct}%
+    \fill[twTrackBg, rounded corners=2pt] (0,-2.8pt) rectangle (56mm, 2.8pt);
+    \ifdim\twFillW pt>0.5pt
+      \shade[top color=twBlueTop, bottom color=twBlueDeep, rounded corners=2pt]
+        (0,-2.8pt) rectangle (\twFillW mm, 2.8pt);
+    \fi
+    \draw[twHeaderBorder, line width=0.5pt, rounded corners=2pt] (0,-2.8pt) rectangle (56mm, 2.8pt);
+  \end{tikzpicture}%
+  \hspace{6pt}{\footnotesize\bfseries\color{twBlueBorder}#1/#2}%
+  \endgroup
+  \par\vspace{3pt}%
+}
+
 \newcommand{\twRule}{%
-  \par\vspace{3pt}{\color{twCardBorder}\hrule height 0.5pt}\vspace{4pt}%
+  \par\vspace{3pt}{\color{twHeaderBorder}\hrule height 0.5pt}\vspace{4pt}%
 }
 
 \begin{document}

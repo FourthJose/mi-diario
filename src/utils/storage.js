@@ -347,8 +347,13 @@ function normalizeSlotAlternation(rawAlt) {
     }
   }
 
+  const primaryEmpty = Boolean(rawAlt.primaryEmpty);
+  const secondaryEmpty = Boolean(rawAlt.secondaryEmpty) && !primaryEmpty;
+
   return {
     mode,
+    primaryEmpty,
+    secondaryEmpty,
     secondary: {
       dayOfWeek: Math.max(0, Math.min(6, Number(rawSec.dayOfWeek) || 0)),
       startMin: secStart,
@@ -366,6 +371,7 @@ function normalizeSubjectsList(rawSubjects, legacyBlocks) {
       .map((sub, sIdx) => ({
         id: String(sub.id || `sub-${sIdx}`),
         title: String(sub.title || 'Asignatura').trim() || 'Asignatura',
+        shortTitle: typeof sub.shortTitle === 'string' ? sub.shortTitle.trim() : '',
         group: typeof sub.group === 'string' ? sub.group.trim() : '',
         color: sub.color || '#0084B4',
         details: typeof sub.details === 'string' ? sub.details.trim() : '',
@@ -382,9 +388,7 @@ function normalizeSubjectsList(rawSubjects, legacyBlocks) {
             dayOfWeek: Math.max(0, Math.min(6, Number(slot?.dayOfWeek) || 0)),
             startMin,
             endMin,
-            room: typeof slot?.room === 'string' ? slot.room.trim() : '',
-            weekCycle:
-              slot?.weekCycle === 'A' || slot?.weekCycle === 'B' ? slot.weekCycle : 'all'
+            room: typeof slot?.room === 'string' ? slot.room.trim() : ''
           };
           if (alternation) {
             cleanSlot.alternation = alternation;
@@ -400,10 +404,11 @@ function normalizeSubjectsList(rawSubjects, legacyBlocks) {
     legacyBlocks.forEach((blk, idx) => {
       if (!blk) return;
       const title = String(blk.title || 'Bloque').trim() || 'Bloque';
+      const shortTitle = typeof blk.shortTitle === 'string' ? blk.shortTitle.trim() : '';
       const group = typeof blk.group === 'string' ? blk.group.trim() : '';
       const color = blk.color || '#0084B4';
       const details = typeof blk.details === 'string' ? blk.details.trim() : '';
-      const key = `${title.toLowerCase()}||${group.toLowerCase()}||${color.toLowerCase()}||${details}`;
+      const key = `${title.toLowerCase()}||${shortTitle.toLowerCase()}||${group.toLowerCase()}||${color.toLowerCase()}||${details}`;
 
       const startMin = Math.max(0, Math.min(1410, Number(blk.startMin) || 480));
       const endMin = Math.max(
@@ -422,6 +427,7 @@ function normalizeSubjectsList(rawSubjects, legacyBlocks) {
         grouped.set(key, {
           id: String(blk.subjectId || `sub-mig-${grouped.size}-${idx}`),
           title,
+          shortTitle,
           group,
           color,
           details,
@@ -480,21 +486,7 @@ function normalizeScheduleOperatingFields(sch) {
         .filter(Boolean)
     : [];
 
-  const rawAltWeeks = sch?.alternatingWeeks && typeof sch.alternatingWeeks === 'object'
-    ? sch.alternatingWeeks
-    : null;
-  const alternatingWeeks = {
-    enabled: Boolean(rawAltWeeks?.enabled),
-    referenceDate:
-      typeof rawAltWeeks?.referenceDate === 'string' &&
-      /^\d{4}-\d{2}-\d{2}$/.test(rawAltWeeks.referenceDate.trim())
-        ? rawAltWeeks.referenceDate.trim()
-        : '',
-    weekAEmpty: Boolean(rawAltWeeks?.weekAEmpty),
-    weekBEmpty: Boolean(rawAltWeeks?.weekBEmpty)
-  };
-
-  return { operatingStartMin, operatingEndMin, operatingDays, freePeriods, alternatingWeeks };
+  return { operatingStartMin, operatingEndMin, operatingDays, freePeriods };
 }
 
 function normalizeSchedules(rawSchedules) {

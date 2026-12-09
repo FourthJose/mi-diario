@@ -278,20 +278,31 @@ public final class ScheduleWidgetRenderer {
             return bitmap;
         }
 
-        // Rango horario ajustado a la vigencia operativa y los bloques
-        int startMin = Math.max(0, schedule.operatingStartMin);
-        int endMin = Math.min(1440, Math.max(startMin + 60, schedule.operatingEndMin));
+        // Rango horario autoajustado a los bloques activos (±30 min, mínimo 2 horas)
+        int minStart = Integer.MAX_VALUE;
+        int maxEnd = Integer.MIN_VALUE;
         for (ScheduleWidgetStore.WidgetBlock blk : activeBlocks) {
-            if (blk.startMin < startMin) startMin = Math.max(0, (blk.startMin / 30) * 30);
-            if (blk.endMin > endMin) endMin = Math.min(1440, ((blk.endMin + 29) / 30) * 30);
+            int s = Math.max(0, blk.startMin);
+            int e = Math.min(1440, Math.max(s + 30, blk.endMin));
+            if (s < minStart) minStart = s;
+            if (e > maxEnd) maxEnd = e;
         }
-        if (endMin - startMin < 240) {
-            int deficit = 240 - (endMin - startMin);
-            int before = Math.min(startMin, (deficit / 60) * 30);
-            startMin -= before;
-            endMin = Math.min(1440, startMin + 240);
-            if (endMin - startMin < 240) {
-                startMin = Math.max(0, endMin - 240);
+        int startMin;
+        int endMin;
+        if (minStart == Integer.MAX_VALUE || maxEnd == Integer.MIN_VALUE) {
+            startMin = Math.max(0, schedule.operatingStartMin);
+            endMin = Math.min(1440, Math.max(startMin + 60, schedule.operatingEndMin));
+        } else {
+            startMin = Math.max(0, (minStart / 30) * 30 - 30);
+            endMin = Math.min(1440, ((maxEnd + 29) / 30) * 30 + 30);
+            if (endMin - startMin < 120) {
+                int deficit = 120 - (endMin - startMin);
+                int before = Math.min(startMin, (deficit / 60) * 30);
+                startMin -= before;
+                endMin = Math.min(1440, startMin + 120);
+                if (endMin - startMin < 120) {
+                    startMin = Math.max(0, endMin - 120);
+                }
             }
         }
         int totalMinutes = Math.max(60, endMin - startMin);
@@ -439,16 +450,39 @@ public final class ScheduleWidgetRenderer {
                 float innerPad = 3.5f * pxPerDp;
                 float innerW = Math.max(4f * pxPerDp, bw - innerPad * 2f);
 
+                boolean isVariable = entry.block.altMode != null && !entry.block.altMode.isEmpty();
+                boolean isUncertain = "overlap".equals(entry.block.altMode);
+
                 TextPaint blkTitlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
                 blkTitlePaint.setColor(textColor);
                 blkTitlePaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
                 blkTitlePaint.setTextSize(bh < 18f * pxPerDp ? 8f * pxPerDp : 9.2f * pxPerDp);
 
                 float textBaseline = by + 2.5f * pxPerDp - blkTitlePaint.ascent();
+                float titleMaxW = innerW;
+                if (isVariable && bw >= 26f * pxPerDp) {
+                    String symStr = isUncertain ? "?" : "⇄";
+                    TextPaint symPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+                    symPaint.setColor(textColor);
+                    symPaint.setAlpha(205);
+                    symPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+                    symPaint.setTextSize(
+                            isUncertain
+                                    ? (bh < 18f * pxPerDp ? 10.4f : 12.0f) * pxPerDp
+                                    : (bh < 18f * pxPerDp ? 7.8f : 8.8f) * pxPerDp
+                    );
+                    symPaint.setTextAlign(Paint.Align.RIGHT);
+                    float symW = symPaint.measureText(symStr);
+                    titleMaxW = Math.max(4f * pxPerDp, innerW - symW - 2.5f * pxPerDp);
+                    float titleCenterY = textBaseline + (blkTitlePaint.ascent() + blkTitlePaint.descent()) * 0.5f;
+                    float symBaseline = titleCenterY - (symPaint.ascent() + symPaint.descent()) * 0.5f;
+                    canvas.drawText(symStr, bx + bw - innerPad, symBaseline, symPaint);
+                }
+
                 CharSequence fitTitle = TextUtils.ellipsize(
-                        entry.block.title != null ? entry.block.title : "Bloque",
+                        resolveBlockTitle(entry.block, blkTitlePaint, titleMaxW),
                         blkTitlePaint,
-                        innerW,
+                        titleMaxW,
                         TextUtils.TruncateAt.END
                 );
                 canvas.drawText(fitTitle, 0, fitTitle.length(), bx + innerPad, textBaseline, blkTitlePaint);
@@ -468,7 +502,6 @@ public final class ScheduleWidgetRenderer {
 
                 canvas.restore();
 
-                boolean isVariable = entry.block.altMode != null && !entry.block.altMode.isEmpty();
                 Paint blkBorder = new Paint(Paint.ANTI_ALIAS_FLAG);
                 blkBorder.setStyle(Paint.Style.STROKE);
                 blkBorder.setStrokeWidth(Math.max(1f, (isVariable ? 1.0f : 0.8f) * pxPerDp));
@@ -483,6 +516,21 @@ public final class ScheduleWidgetRenderer {
         canvas.restore();
         drawCardBorder(canvas, cardPath, pxPerDp);
         return bitmap;
+    }
+
+    private static String resolveBlockTitle(
+            ScheduleWidgetStore.WidgetBlock blk,
+            TextPaint paint,
+            float maxWidth
+    ) {
+        String full = (blk != null && blk.title != null && !blk.title.trim().isEmpty())
+                ? blk.title.trim()
+                : "Bloque";
+        String shortStr = (blk != null && blk.shortTitle != null) ? blk.shortTitle.trim() : "";
+        if (!shortStr.isEmpty() && !shortStr.equals(full) && paint != null && paint.measureText(full) > maxWidth) {
+            return shortStr;
+        }
+        return full;
     }
 
     private static void drawCardBorder(Canvas canvas, Path cardPath, float pxPerDp) {

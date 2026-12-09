@@ -11,7 +11,7 @@ import {
 } from './AgendaModals';
 import {
   MAX_SCHEDULE_VARIANTS,
-  getScheduleAlternatingConfig,
+  getScheduleOperatingConfig,
   getScheduleSubjects,
   getTodayIso,
   hasScheduleVariants,
@@ -76,7 +76,6 @@ export default function AgendaView({
     open: false,
     schedule: null,
     variantId: '',
-    activeCycleWeek: null,
     subject: null,
     focusedSlotId: null,
     defaultDayOfWeek: 0,
@@ -161,7 +160,6 @@ export default function AgendaView({
         open: false,
         schedule: null,
         variantId: '',
-        activeCycleWeek: null,
         subject: null,
         focusedSlotId: null,
         defaultDayOfWeek: 0,
@@ -201,8 +199,23 @@ export default function AgendaView({
     const isSecondaryAlt = block.alternation?.side === 'B';
 
     const nextDay = Math.max(0, Math.min(6, Number(dayOfWeek) || 0));
-    const nextStart = Math.max(0, Math.min(1410, Number(startMin) || 0));
-    const nextEnd = Math.max(nextStart + 30, Math.min(1440, Number(endMin) || nextStart + 60));
+    const opCfg = getScheduleOperatingConfig(curSchedule);
+    if (!opCfg.days.includes(nextDay)) {
+      return;
+    }
+
+    const rawStart = Math.max(0, Math.min(1410, Number(startMin) || 0));
+    const rawEnd = Math.max(rawStart + 30, Math.min(1440, Number(endMin) || rawStart + 60));
+    const duration = Math.max(30, rawEnd - rawStart);
+    let nextStart;
+    let nextEnd;
+    if (duration > opCfg.endMin - opCfg.startMin) {
+      nextStart = opCfg.startMin;
+      nextEnd = opCfg.endMin;
+    } else {
+      nextStart = Math.max(opCfg.startMin, Math.min(opCfg.endMin - duration, rawStart));
+      nextEnd = Math.min(opCfg.endMin, nextStart + duration);
+    }
 
     if (
       nextDay === Number(block.dayOfWeek) &&
@@ -308,36 +321,6 @@ export default function AgendaView({
         setOptimisticSchedules(null);
       }
     }, 450);
-  };
-
-  const handleToggleAlternatingWeekEmpty = async (targetSchedule, cycleWeek) => {
-    if (!editMode || !targetSchedule || (cycleWeek !== 'A' && cycleWeek !== 'B')) return;
-    await flushPendingMove();
-    const baseList = schedulesRef.current;
-    const curSch = baseList.find((s) => s.id === targetSchedule.id) || targetSchedule;
-    const altCfg = getScheduleAlternatingConfig(curSch);
-    if (!altCfg.enabled) return;
-
-    const fieldKey = cycleWeek === 'A' ? 'weekAEmpty' : 'weekBEmpty';
-    const nextEmptyVal = !altCfg[fieldKey];
-    const nowIso = new Date().toISOString();
-    const updatedSchedule = {
-      ...curSch,
-      alternatingWeeks: {
-        ...altCfg,
-        [fieldKey]: nextEmptyVal
-      },
-      updatedAt: nowIso
-    };
-    const nextSchedules = baseList.map((s) =>
-      s.id === updatedSchedule.id ? updatedSchedule : s
-    );
-    await onSaveSchedules(
-      nextSchedules,
-      nextEmptyVal
-        ? `Semana ${cycleWeek} marcada como vacía (sin clases)`
-        : `Semana ${cycleWeek} reactivada`
-    );
   };
 
   const handleSaveSubject = async (subjectPayload) => {
@@ -787,21 +770,19 @@ export default function AgendaView({
           onSetDefaultVariant={handleSetDefaultVariant}
           onReorderVariants={handleReorderVariants}
           onMoveBlock={handleMoveScheduleBlock}
-          onToggleAlternatingWeekEmpty={handleToggleAlternatingWeekEmpty}
-          onAddBlock={(sch, dayOfWeek, startMin, variantId = '', activeCycleWeek = null) => {
+          onAddBlock={(sch, dayOfWeek, startMin, variantId = '') => {
             flushPendingMove();
             setBlockModal({
               open: true,
               schedule: sch,
               variantId,
-              activeCycleWeek,
               subject: null,
               focusedSlotId: null,
               defaultDayOfWeek: dayOfWeek,
               defaultStartMin: startMin
             });
           }}
-          onEditBlock={(sch, blk, variantId = '', activeCycleWeek = null) => {
+          onEditBlock={(sch, blk, variantId = '') => {
             flushPendingMove();
             const subjectsPool = getScheduleSubjects(sch, variantId);
             const matchedSubject =
@@ -809,6 +790,7 @@ export default function AgendaView({
               blk.subject || {
                 id: blk.subjectId || blk.id,
                 title: blk.title,
+                shortTitle: blk.shortTitle || '',
                 group: blk.group || '',
                 color: blk.color || '#0084B4',
                 details: blk.details || '',
@@ -826,7 +808,6 @@ export default function AgendaView({
               open: true,
               schedule: sch,
               variantId,
-              activeCycleWeek,
               subject: matchedSubject,
               focusedSlotId: blk.slotId || blk.id,
               defaultDayOfWeek: blk.dayOfWeek,
@@ -899,7 +880,6 @@ export default function AgendaView({
         defaultStartMin={blockModal.defaultStartMin}
         schedule={blockModal.schedule}
         scheduleName={blockModal.schedule?.name || ''}
-        activeCycleWeek={blockModal.activeCycleWeek}
         variantName={
           hasScheduleVariants(blockModal.schedule)
             ? resolveScheduleVariant(blockModal.schedule, blockModal.variantId).variantName
@@ -913,7 +893,6 @@ export default function AgendaView({
             open: false,
             schedule: null,
             variantId: '',
-            activeCycleWeek: null,
             subject: null,
             focusedSlotId: null,
             defaultDayOfWeek: 0,

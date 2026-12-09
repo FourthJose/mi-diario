@@ -5,7 +5,6 @@ import {
   formatBlockSubtitle,
   formatScheduleRangeLabel,
   getActiveSchedulesForDate,
-  getScheduleAlternatingConfig,
   getScheduleFreePeriods,
   getScheduleOperatingConfig,
   getTodayIso,
@@ -63,11 +62,11 @@ export function buildWidgetSchedulesPayload({
       startMin: blk.startMin,
       endMin: blk.endMin,
       title: blk.title,
+      shortTitle: blk.shortTitle || '',
       subtitle: formatBlockSubtitle(blk),
       room: blk.room || '',
       group: blk.group || '',
       color: blk.color || '#0084B4',
-      weekCycle: blk.weekCycle === 'A' || blk.weekCycle === 'B' ? blk.weekCycle : 'all',
       altMode: blk.alternation?.mode || '',
       altSide: blk.alternation?.side || '',
       altWeeks: Array.isArray(blk.alternation?.overrideWeeks)
@@ -90,7 +89,6 @@ export function buildWidgetSchedulesPayload({
     }
 
     const opCfg = getScheduleOperatingConfig(sch);
-    const altCfg = getScheduleAlternatingConfig(sch);
     const freePeriods = getScheduleFreePeriods(sch);
     const hasVars = hasScheduleVariants(sch);
     const resolvedVar = resolveScheduleVariant(sch);
@@ -116,7 +114,6 @@ export function buildWidgetSchedulesPayload({
       operatingEndMin: opCfg.endMin,
       operatingDays: opCfg.days,
       freePeriods,
-      alternatingWeeks: altCfg,
       activeVariantId: resolvedVar.variantId || '',
       variants,
       blocks

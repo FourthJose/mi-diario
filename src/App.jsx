@@ -214,6 +214,12 @@ export default function App() {
   const canEditDiaryRef = useRef(canEditDiary);
   canEditDiaryRef.current = canEditDiary;
 
+  const canExportPdf = Boolean(
+    authState.status === 'ready' &&
+      (authState.profile?.role === 'owner' ||
+        (authState.profile?.approved === true && authState.profile?.canExportPdf === true))
+  );
+
   const fetchInitialData = useCallback(async () => {
     setLoadError('');
     let hydratedFromCache = false;
@@ -711,7 +717,7 @@ export default function App() {
   };
 
   const handleExportDiaryPdf = async () => {
-    if (exportingPdf || authState.profile?.role !== 'owner') return;
+    if (exportingPdf || !canExportPdf) return;
     setExportingPdf(true);
     setPdfExportStage('Preparando exportación...');
     try {
@@ -934,6 +940,7 @@ export default function App() {
         thoughtsCount={data.dailyThoughts.length}
         editMode={editMode && canEditDiary}
         canEditDiary={canEditDiary}
+        canExportPdf={canExportPdf}
         exportingPdf={exportingPdf}
         pdfExportStage={pdfExportStage}
         userProfile={authState.profile}
@@ -1304,6 +1311,7 @@ export default function App() {
         open={accountModalOpen}
         profile={authState.profile}
         currentDeviceId={authState.deviceId}
+        canExportPdf={canExportPdf}
         exportingPdf={exportingPdf}
         pdfExportStage={pdfExportStage}
         onExportDiaryPdf={handleExportDiaryPdf}
