@@ -7,6 +7,7 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.view.View;
@@ -105,10 +106,15 @@ public class ScheduleWidgetProvider extends AppWidgetProvider {
                     ScheduleWidgetStore.resolveVariant(selectedSchedule, selectedVariantId);
 
             Bundle opts = appWidgetManager.getAppWidgetOptions(appWidgetId);
-            int widthDp = Math.max(180, opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 220));
+            boolean isLandscape = context.getResources().getConfiguration().orientation
+                    == Configuration.ORIENTATION_LANDSCAPE;
+            int minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 220);
+            int maxW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, minW);
             int minH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 120);
             int maxH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, minH);
-            int heightDp = Math.max(110, maxH > 0 ? maxH : minH);
+
+            int widthDp = Math.max(180, isLandscape ? (maxW > 0 ? maxW : minW) : (minW > 0 ? minW : 220));
+            int heightDp = Math.max(110, isLandscape ? (minH > 0 ? minH : 120) : (maxH > 0 ? maxH : minH));
 
             Bitmap bmp = ScheduleWidgetRenderer.render(
                     context,

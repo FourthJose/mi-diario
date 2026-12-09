@@ -980,13 +980,11 @@ export default function App() {
                               <span>{sub.label}</span>
                               {typeof sub.count === 'number' && (
                                 <span
-                                  className={`inline-flex items-center justify-center min-w-[18px] h-[15px] px-1.5 rounded-full text-[10px] leading-none font-bold tabular-nums ${
-                                    isSubActive
-                                      ? 'bg-black/25 text-white'
-                                      : 'bg-[#DCE7EE] text-[#445566]'
+                                  className={`text-[11px] leading-none font-semibold tabular-nums ${
+                                    isSubActive ? 'text-white/85' : 'text-[#5C7080]'
                                   }`}
                                 >
-                                  {sub.count}
+                                  ({sub.count})
                                 </span>
                               )}
                             </button>

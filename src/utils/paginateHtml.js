@@ -66,6 +66,7 @@ function splitLongBlock(sourceEl, measureEl, maxHeight, pages) {
     measureEl.innerHTML = '';
     measureEl.appendChild(remaining.cloneNode(true));
     if (measureEl.scrollHeight <= maxHeight + 1) {
+      measureEl.innerHTML = '';
       return remaining;
     }
 

@@ -71,7 +71,8 @@ public final class ScheduleWidgetRenderer {
 
         float w = bmpW;
         float h = bmpH;
-        float cornerR = 22f * pxPerDp;
+        // Radio exterior estándar de 28dp idéntico al widget de próxima clase
+        float cornerR = Math.min(28f * pxPerDp, Math.min(w, h) * 0.48f);
 
         // Marco exterior redondeado de tarjeta
         RectF cardRect = new RectF(0.75f * pxPerDp, 0.75f * pxPerDp, w - 0.75f * pxPerDp, h - 0.75f * pxPerDp);
@@ -280,7 +281,8 @@ public final class ScheduleWidgetRenderer {
         float measuredHourW = axisPaint.measureText("12 PM");
         float timeColW = Math.max(measuredHourW + 8f * pxPerDp, Math.min(48f * pxPerDp, w * 0.16f));
         float gridLeft = timeColW;
-        float gridW = w - gridLeft;
+        float gridRight = w - 6f * pxPerDp;
+        float gridW = Math.max(60f * pxPerDp, gridRight - gridLeft);
         float dayColW = gridW / activeDays.size();
 
         Paint colHdrPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -320,9 +322,9 @@ public final class ScheduleWidgetRenderer {
             canvas.drawText(label, cx + dayColW * 0.5f, colTextY, colTextPaint);
         }
 
-        // Cuerpo horario
+        // Cuerpo horario (con margen inferior suave para que las esquinas de 28dp no recorten bloques)
         float bodyTop = topContentY + colHeaderH;
-        float bodyH = Math.max(40f * pxPerDp, h - bodyTop);
+        float bodyH = Math.max(40f * pxPerDp, h - bodyTop - 10f * pxPerDp);
         float slotH = bodyH / totalSlots;
 
         Paint timeColBg = new Paint();
@@ -459,7 +461,7 @@ public final class ScheduleWidgetRenderer {
     private static void drawCardBorder(Canvas canvas, Path cardPath, float pxPerDp) {
         Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         borderPaint.setStyle(Paint.Style.STROKE);
-        borderPaint.setStrokeWidth(Math.max(1.5f, 1.5f * pxPerDp));
+        borderPaint.setStrokeWidth(Math.max(1.2f, 1.5f * pxPerDp));
         borderPaint.setColor(0xFF96BDD4);
         canvas.drawPath(cardPath, borderPaint);
     }

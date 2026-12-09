@@ -111,9 +111,9 @@ function DayThoughtPanel({ thought, selectedDate, editMode = false, onOpenThough
   return (
     <div
       ref={panelRef}
-      className={`flex-1 ${
+      className={`${
         thought ? 'h-[420px]' : 'min-h-[220px]'
-      } lg:h-full flex flex-col rounded-[5px] border border-[#B6CFDD] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.05)] overflow-hidden`}
+      } lg:h-full lg:flex-1 flex flex-col rounded-[5px] border border-[#B6CFDD] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.05)] overflow-hidden`}
     >
       <div
         ref={headerRef}

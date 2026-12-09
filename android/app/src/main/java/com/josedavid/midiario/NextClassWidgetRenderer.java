@@ -25,8 +25,11 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * Renderiza el widget de "Clase actual y siguiente" adaptándose dinámicamente
- * a cualquier tamaño desde 2x1 hasta formatos grandes con radio exterior de 28dp.
+ * Renderiza el widget de "Clase actual y siguiente" con estética clásica Twitter 2010
+ * y radio exterior estándar de 28dp.
+ *
+ * Solo muestra clases en curso y siguientes cuando el horario está en su periodo activo;
+ * fuera de periodo muestra el aviso correspondiente y cuál es el próximo horario en iniciar.
  */
 public final class NextClassWidgetRenderer {
 
@@ -51,6 +54,9 @@ public final class NextClassWidgetRenderer {
     public static final class ResolvedState {
         public String scheduleStatus = "active";
         public long daysUntilStart = 0;
+        public ScheduleWidgetStore.WidgetSchedule nextUpcomingSchedule = null;
+        public ScheduleWidgetStore.WidgetVariant nextUpcomingVariant = null;
+        public long nextUpcomingDaysUntil = 0;
         public boolean hasAnyBlocks = false;
         public ClassOccurrence current = null;
         public ClassOccurrence next = null;
@@ -74,7 +80,7 @@ public final class NextClassWidgetRenderer {
             int widthDp,
             int heightDp
     ) {
-        return renderWithMeta(context, schedule, selectedVariant, weekStartDay, widthDp, heightDp).bitmap;
+        return renderWithMeta(context, schedule, selectedVariant, null, weekStartDay, widthDp, heightDp).bitmap;
     }
 
     public static RenderResult renderWithMeta(
@@ -85,7 +91,19 @@ public final class NextClassWidgetRenderer {
             int widthDp,
             int heightDp
     ) {
-        ResolvedState state = resolveState(schedule, selectedVariant, weekStartDay);
+        return renderWithMeta(context, schedule, selectedVariant, null, weekStartDay, widthDp, heightDp);
+    }
+
+    public static RenderResult renderWithMeta(
+            Context context,
+            ScheduleWidgetStore.WidgetSchedule schedule,
+            ScheduleWidgetStore.WidgetVariant selectedVariant,
+            ScheduleWidgetStore.WidgetSchedule nextUpcomingSchedule,
+            int weekStartDay,
+            int widthDp,
+            int heightDp
+    ) {
+        ResolvedState state = resolveState(schedule, selectedVariant, nextUpcomingSchedule, weekStartDay);
 
         float density = context.getResources().getDisplayMetrics().density;
         int safeWidthDp = Math.max(110, widthDp);
@@ -113,7 +131,7 @@ public final class NextClassWidgetRenderer {
 
         float w = bmpW;
         float h = bmpH;
-        // Radio exterior estándar de 28dp (protegido únicamente si el alto físico es menor a ~58dp)
+        // Radio exterior estándar de 28dp idéntico al widget de Horario
         float cornerR = Math.min(28f * px, Math.min(w, h) * 0.48f);
 
         RectF cardRect = new RectF(0.75f * px, 0.75f * px, w - 0.75f * px, h - 0.75f * px);
@@ -127,16 +145,40 @@ public final class NextClassWidgetRenderer {
         canvas.save();
         canvas.clipPath(cardPath);
 
-        if (safeHeightDp < 92) {
-            drawCompactStrip(canvas, w, h, px, safeWidthDp, safeHeightDp, schedule, selectedVariant, state);
-        } else if (safeHeightDp < 175) {
-            drawMediumLayout(canvas, w, h, px, safeWidthDp, safeHeightDp, schedule, selectedVariant, state);
+        // Fondo sutil azul hielo Twitter 2010
+        Paint washPaint = new Paint();
+        washPaint.setShader(new LinearGradient(
+                0f, 0f, 0f, h,
+                0xFFFFFFFF, 0xFFF5FAFD,
+                Shader.TileMode.CLAMP
+        ));
+        canvas.drawRect(0f, 0f, w, h, washPaint);
+
+        if (!"active".equals(state.scheduleStatus)) {
+            drawOutOfPeriodLayout(
+                    canvas, w, h, px, safeWidthDp, safeHeightDp,
+                    schedule, selectedVariant, state
+            );
+        } else if (safeHeightDp < 118) {
+            drawCompactStrip(
+                    canvas, w, h, px, safeWidthDp, safeHeightDp,
+                    schedule, state
+            );
+        } else if (safeHeightDp < 188) {
+            drawMediumLayout(
+                    canvas, w, h, px, safeWidthDp, safeHeightDp,
+                    schedule, selectedVariant, state
+            );
         } else {
-            drawLargeLayout(canvas, w, h, px, safeWidthDp, safeHeightDp, schedule, selectedVariant, state);
+            drawLargeLayout(
+                    canvas, w, h, px, safeWidthDp, safeHeightDp,
+                    schedule, selectedVariant, state
+            );
         }
 
         canvas.restore();
 
+        // Borde exterior estándar #96BDD4 idéntico al widget de Horario
         Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         borderPaint.setStyle(Paint.Style.STROKE);
         borderPaint.setStrokeWidth(Math.max(1.2f, 1.5f * px));
@@ -152,15 +194,36 @@ public final class NextClassWidgetRenderer {
     public static ResolvedState resolveState(
             ScheduleWidgetStore.WidgetSchedule schedule,
             ScheduleWidgetStore.WidgetVariant selectedVariant,
+            ScheduleWidgetStore.WidgetSchedule nextUpcomingSchedule,
             int weekStartDay
     ) {
         ResolvedState state = new ResolvedState();
-        if (schedule == null) return state;
-
         LocalDate today = LocalDate.now();
         LocalTime nowTime = LocalTime.now();
         int nowMin = nowTime.getHour() * 60 + nowTime.getMinute();
         state.nowMinutes = nowMin;
+
+        state.nextUpcomingSchedule = nextUpcomingSchedule;
+        if (nextUpcomingSchedule != null) {
+            if (schedule != null && nextUpcomingSchedule == schedule && selectedVariant != null) {
+                state.nextUpcomingVariant = selectedVariant;
+            } else if (nextUpcomingSchedule.hasVariants()) {
+                state.nextUpcomingVariant = ScheduleWidgetStore.resolveVariant(nextUpcomingSchedule, null);
+            }
+            LocalDate upStart = parseDateSafe(nextUpcomingSchedule.startDate);
+            if (upStart != null && upStart.isAfter(today)) {
+                state.nextUpcomingDaysUntil = Math.max(1L, ChronoUnit.DAYS.between(today, upStart));
+            } else if (nextUpcomingSchedule.daysUntilStart > 0) {
+                state.nextUpcomingDaysUntil = nextUpcomingSchedule.daysUntilStart;
+            }
+        }
+
+        if (schedule == null) {
+            state.scheduleStatus = "none";
+            state.hasAnyBlocks = false;
+            state.nextTransitionEpochMs = epochAtNextMidnight(today);
+            return state;
+        }
 
         List<ScheduleWidgetStore.WidgetBlock> sourceBlocks =
                 selectedVariant != null ? selectedVariant.blocks : schedule.blocks;
@@ -172,53 +235,27 @@ public final class NextClassWidgetRenderer {
         if (startDate != null && startDate.isAfter(today)) {
             state.scheduleStatus = "upcoming";
             state.daysUntilStart = Math.max(1L, ChronoUnit.DAYS.between(today, startDate));
-        } else if (endDate != null && endDate.isBefore(today)) {
-            state.scheduleStatus = "past";
-        } else {
-            state.scheduleStatus = "active";
+            if (state.nextUpcomingSchedule == null) {
+                state.nextUpcomingSchedule = schedule;
+                state.nextUpcomingVariant = selectedVariant;
+                state.nextUpcomingDaysUntil = state.daysUntilStart;
+            }
+            state.nextTransitionEpochMs = epochAtNextMidnight(today);
+            return state;
         }
+        if (endDate != null && endDate.isBefore(today)) {
+            state.scheduleStatus = "past";
+            state.nextTransitionEpochMs = epochAtNextMidnight(today);
+            return state;
+        }
+
+        state.scheduleStatus = "active";
 
         if (!state.hasAnyBlocks) {
             state.nextTransitionEpochMs = epochAtNextMidnight(today);
             return state;
         }
 
-        if ("past".equals(state.scheduleStatus)) {
-            state.nextTransitionEpochMs = 0L;
-            return state;
-        }
-
-        if ("upcoming".equals(state.scheduleStatus) && startDate != null) {
-            LocalDate scanLimit = startDate.plusDays(13);
-            if (endDate != null && endDate.isBefore(scanLimit)) {
-                scanLimit = endDate;
-            }
-            List<ClassOccurrence> upcomingClasses = new ArrayList<>();
-            for (LocalDate d = startDate; !d.isAfter(scanLimit) && upcomingClasses.size() < 7; d = d.plusDays(1)) {
-                List<ScheduleWidgetStore.WidgetBlock> dayBlocks = getSortedBlocksForDate(
-                        sourceBlocks, d, schedule.startDate, schedule.endDate, weekStartDay
-                );
-                int offset = (int) ChronoUnit.DAYS.between(today, d);
-                for (ScheduleWidgetStore.WidgetBlock blk : dayBlocks) {
-                    ClassOccurrence occ = new ClassOccurrence();
-                    occ.block = blk;
-                    occ.date = d;
-                    occ.dayOffset = offset;
-                    upcomingClasses.add(occ);
-                    if (upcomingClasses.size() >= 7) break;
-                }
-            }
-            if (!upcomingClasses.isEmpty()) {
-                state.next = upcomingClasses.get(0);
-                for (int i = 1; i < upcomingClasses.size(); i++) {
-                    state.later.add(upcomingClasses.get(i));
-                }
-            }
-            state.nextTransitionEpochMs = epochAtNextMidnight(today);
-            return state;
-        }
-
-        // Horario activo (o sin fechas límite)
         List<ScheduleWidgetStore.WidgetBlock> todayBlocks = getSortedBlocksForDate(
                 sourceBlocks, today, schedule.startDate, schedule.endDate, weekStartDay
         );
@@ -245,13 +282,11 @@ public final class NextClassWidgetRenderer {
         for (ScheduleWidgetStore.WidgetBlock blk : todayBlocks) {
             if (state.current != null && blk == state.current.block) continue;
             if (blk.startMin > nowMin || (state.current != null && blk.endMin > nowMin && blk.startMin >= state.current.block.startMin)) {
-                if (blk.startMin > nowMin || (state.current != null && blk.startMin == state.current.block.startMin)) {
-                    ClassOccurrence occ = new ClassOccurrence();
-                    occ.block = blk;
-                    occ.date = today;
-                    occ.dayOffset = 0;
-                    futureQueue.add(occ);
-                }
+                ClassOccurrence occ = new ClassOccurrence();
+                occ.block = blk;
+                occ.date = today;
+                occ.dayOffset = 0;
+                futureQueue.add(occ);
             }
         }
 
@@ -281,7 +316,6 @@ public final class NextClassWidgetRenderer {
             }
         }
 
-        // Calcular la próxima transición para refrescar el widget automáticamente
         long nowMs = System.currentTimeMillis();
         if (state.current != null) {
             long endMs = epochAtDateMinute(today, state.current.block.endMin);
@@ -297,9 +331,9 @@ public final class NextClassWidgetRenderer {
     }
 
     // -------------------------------------------------------------------------
-    // CASO 1: TIRA COMPACTA (2x1, 3x1, 4x1, 5x1 -> heightDp < 92)
+    // ESTADO FUERA DE PERIODO ACTIVO (Twitter 2010 + próximo horario)
     // -------------------------------------------------------------------------
-    private static void drawCompactStrip(
+    private static void drawOutOfPeriodLayout(
             Canvas canvas,
             float w,
             float h,
@@ -310,113 +344,332 @@ public final class NextClassWidgetRenderer {
             ScheduleWidgetStore.WidgetVariant selectedVariant,
             ResolvedState state
     ) {
-        if (!state.hasAnyBlocks || "past".equals(state.scheduleStatus) || (state.current == null && state.next == null)) {
-            drawCompactEmpty(canvas, w, h, px, schedule, state);
+        String nextTitle = buildUpcomingScheduleTitle(state);
+        String nextStartLine = buildUpcomingStartLine(state);
+        boolean hasUpcoming = state.nextUpcomingSchedule != null;
+
+        if (heightDp < 118) {
+            // Tira compacta (2x1, 3x1, 4x1) sin cabecera superior
+            float padX = 12f * px;
+            float padY = Math.max(6f * px, h * 0.10f);
+            float rightReserve = 28f * px;
+
+            String headline = widthDp >= 210
+                    ? "Actualmente no estás cumpliendo con ningún horario"
+                    : "Sin horario activo";
+            TextPaint headPaint = makeTextPaint(widthDp >= 210 ? 9.5f * px : 9.2f * px, true, 0xFF334455);
+            float headW = Math.max(20f * px, (w - padX - rightReserve) - padX);
+            CharSequence fitHead = TextUtils.ellipsize(headline, headPaint, headW, TextUtils.TruncateAt.END);
+            float headY = padY + 2f * px - headPaint.ascent();
+            canvas.drawText(fitHead, 0, fitHead.length(), padX, headY, headPaint);
+
+            float boxTop = headY + headPaint.descent() + 5f * px;
+            float boxBottom = h - padY;
+            if (boxBottom - boxTop >= 22f * px) {
+                RectF box = new RectF(padX, boxTop, w - padX, boxBottom);
+                drawOutOfPeriodBox(canvas, box, px, hasUpcoming, nextTitle, nextStartLine, null, true);
+            }
             return;
         }
 
-        boolean wideStrip = widthDp >= 195;
-        float padX = Math.max(8f * px, Math.min(12f * px, w * 0.04f));
-        float padY = Math.max(6f * px, h * 0.11f);
-        float switchReserveRight = 24f * px;
+        boolean showFullChangeBtn = widthDp >= 210;
+        String headerTitle = schedule != null
+                ? buildScheduleDisplayName(schedule, "upcoming".equals(state.scheduleStatus) ? selectedVariant : null)
+                : "Mi diario · Clases";
+        float headerH = drawRetroHeaderText(
+                canvas, w, px, 29f * px, headerTitle,
+                showFullChangeBtn ? 70f * px : 32f * px
+        );
+
+        float padX = 12f * px;
+        float padTop = headerH + 9f * px;
+        float padBottom = 11f * px;
+        float availW = Math.max(40f * px, w - padX * 2f);
+
+        String notice = "Actualmente no estás cumpliendo con ningún horario.";
+        TextPaint noticePaint = makeTextPaint(widthDp >= 215 ? 10.6f * px : 9.6f * px, true, 0xFF2B3E4D);
+        int noticeMaxLines = (heightDp >= 150 || widthDp < 220) ? 2 : 1;
+        StaticLayout noticeLayout = StaticLayout.Builder
+                .obtain(notice, 0, notice.length(), noticePaint, Math.max(20, Math.round(availW)))
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setMaxLines(noticeMaxLines)
+                .setEllipsize(TextUtils.TruncateAt.END)
+                .setIncludePad(false)
+                .build();
+
+        canvas.save();
+        canvas.translate(padX, padTop);
+        noticeLayout.draw(canvas);
+        canvas.restore();
+
+        float boxTop = padTop + noticeLayout.getHeight() + 7f * px;
+        float remH = (h - padBottom) - boxTop;
+        if (remH < 30f * px) return;
+
+        float boxH = heightDp >= 195 ? Math.min(remH, 92f * px) : remH;
+        RectF box = new RectF(padX, boxTop, w - padX, boxTop + boxH);
+        String rangeHint = hasUpcoming && state.nextUpcomingSchedule.rangeLabel != null
+                ? state.nextUpcomingSchedule.rangeLabel.trim()
+                : null;
+        drawOutOfPeriodBox(canvas, box, px, hasUpcoming, nextTitle, nextStartLine, rangeHint, false);
+
+        // En widgets grandes, rellenamos con nota retro discreta si queda espacio libre debajo
+        float afterBoxTop = box.bottom + 8f * px;
+        float footerSpace = (h - padBottom) - afterBoxTop;
+        if (footerSpace >= 28f * px) {
+            RectF noteBox = new RectF(padX, afterBoxTop, w - padX, Math.min(h - padBottom, afterBoxTop + 44f * px));
+            Paint noteBg = new Paint(Paint.ANTI_ALIAS_FLAG);
+            noteBg.setColor(0xFFF6FAFD);
+            canvas.drawRoundRect(noteBox, 5f * px, 5f * px, noteBg);
+
+            Paint noteStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+            noteStroke.setStyle(Paint.Style.STROKE);
+            noteStroke.setStrokeWidth(Math.max(1f, 0.9f * px));
+            noteStroke.setColor(0xFFD2E2EC);
+            canvas.drawRoundRect(noteBox, 5f * px, 5f * px, noteStroke);
+
+            String noteStr = hasUpcoming
+                    ? "Las clases en vivo aparecerán aquí cuando comience este periodo."
+                    : "Abre Agenda en Mi diario para crear o activar un horario.";
+            TextPaint notePaint = makeTextPaint(8.8f * px, false, 0xFF5C7080);
+            StaticLayout noteLayout = StaticLayout.Builder
+                    .obtain(noteStr, 0, noteStr.length(), notePaint, Math.max(20, Math.round(noteBox.width() - 18f * px)))
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .setMaxLines(2)
+                    .setEllipsize(TextUtils.TruncateAt.END)
+                    .setIncludePad(false)
+                    .build();
+            canvas.save();
+            canvas.translate(noteBox.left + 9f * px, noteBox.centerY() - noteLayout.getHeight() * 0.5f);
+            noteLayout.draw(canvas);
+            canvas.restore();
+        }
+    }
+
+    private static void drawOutOfPeriodBox(
+            Canvas canvas,
+            RectF box,
+            float px,
+            boolean hasUpcoming,
+            String upcomingTitle,
+            String upcomingStartLine,
+            String rangeHint,
+            boolean ultraCompact
+    ) {
+        float radius = 5.5f * px;
+        Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        if (hasUpcoming) {
+            fill.setShader(new LinearGradient(
+                    0f, box.top, 0f, box.bottom,
+                    0xFFFFFBF0, 0xFFFFF4D2,
+                    Shader.TileMode.CLAMP
+            ));
+        } else {
+            fill.setShader(new LinearGradient(
+                    0f, box.top, 0f, box.bottom,
+                    0xFFFFFFFF, 0xFFF2F7FA,
+                    Shader.TileMode.CLAMP
+            ));
+        }
+        canvas.drawRoundRect(box, radius, radius, fill);
+
+        Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(Math.max(1f, 1f * px));
+        stroke.setColor(hasUpcoming ? 0xFFE5CE82 : 0xFFC2D6E2);
+        canvas.drawRoundRect(box, radius, radius, stroke);
+
+        float padX = ultraCompact ? 8f * px : 10f * px;
+        float padY = ultraCompact ? 4.5f * px : 8f * px;
+        float innerLeft = box.left + padX;
+        float innerW = Math.max(20f * px, box.width() - padX * 2f);
+        float availH = box.height() - padY * 2f;
+
+        if (!hasUpcoming) {
+            TextPaint p = makeTextPaint(ultraCompact ? 8.8f * px : 9.8f * px, false, 0xFF556677);
+            CharSequence fit = TextUtils.ellipsize("No hay horarios próximos programados.", p, innerW, TextUtils.TruncateAt.END);
+            canvas.drawText(fit, 0, fit.length(), innerLeft, box.centerY() - (p.ascent() + p.descent()) * 0.5f, p);
+            return;
+        }
+
+        if (ultraCompact) {
+            TextPaint titlePaint = makeTextPaint(9.4f * px, true, 0xFF5C4305);
+            TextPaint subPaint = makeTextPaint(8.1f * px, false, 0xFF7A5908);
+            float titleH = titlePaint.descent() - titlePaint.ascent();
+            float subH = subPaint.descent() - subPaint.ascent();
+            float y = box.top + padY;
+
+            drawCalendarMiniIcon(canvas, innerLeft, y + (titleH - 8f * px) * 0.5f, 8f * px, px, 0xFFB07D12);
+            String line1 = "Próximo: " + upcomingTitle;
+            CharSequence fit1 = TextUtils.ellipsize(line1, titlePaint, Math.max(16f * px, innerW - 12f * px), TextUtils.TruncateAt.END);
+            canvas.drawText(fit1, 0, fit1.length(), innerLeft + 12f * px, y - titlePaint.ascent(), titlePaint);
+
+            float nextY = y + titleH + 2f * px;
+            if (nextY + subH <= box.bottom - padY + 1f * px && upcomingStartLine != null) {
+                CharSequence fit2 = TextUtils.ellipsize(upcomingStartLine, subPaint, innerW, TextUtils.TruncateAt.END);
+                canvas.drawText(fit2, 0, fit2.length(), innerLeft, nextY - subPaint.ascent(), subPaint);
+            }
+            return;
+        }
+
+        TextPaint tagPaint = makeTextPaint(7.6f * px, true, 0xFFB07D12);
+        TextPaint titlePaint = makeTextPaint(availH >= 64f * px ? 12.2f * px : 11f * px, true, 0xFF4A3504);
+        TextPaint startPaint = makeTextPaint(availH >= 64f * px ? 9.8f * px : 9.0f * px, true, 0xFF7A5908);
+
+        float tagH = tagPaint.descent() - tagPaint.ascent();
+        float titleLineH = titlePaint.descent() - titlePaint.ascent();
+        float startH = startPaint.descent() - startPaint.ascent();
+
+        float yCursor = box.top + padY;
+        float yBottom = box.bottom - padY;
+
+        // Eyebrow: icono calendario + PRÓXIMO HORARIO
+        if (availH >= tagH + titleLineH + 6f * px) {
+            drawCalendarMiniIcon(canvas, innerLeft, yCursor + (tagH - 8.5f * px) * 0.5f, 8.5f * px, px, 0xFFB07D12);
+            canvas.drawText("PRÓXIMO HORARIO", innerLeft + 12f * px, yCursor - tagPaint.ascent(), tagPaint);
+            yCursor += tagH + 3.5f * px;
+        }
+
+        // Reservamos espacio garantizado abajo para startPaint antes de dibujar título
+        boolean canDrawStart = upcomingStartLine != null && ((yBottom - yCursor) >= titleLineH + startH + 3f * px);
+        float maxTitleH = canDrawStart ? (yBottom - yCursor - startH - 3f * px) : (yBottom - yCursor);
+        int maxTitleLines = maxTitleH >= titleLineH * 2.15f ? 2 : 1;
+
+        StaticLayout titleLayout = StaticLayout.Builder
+                .obtain(upcomingTitle, 0, upcomingTitle.length(), titlePaint, Math.max(20, Math.round(innerW)))
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setMaxLines(maxTitleLines)
+                .setEllipsize(TextUtils.TruncateAt.END)
+                .setIncludePad(false)
+                .build();
+
+        canvas.save();
+        canvas.translate(innerLeft, yCursor);
+        titleLayout.draw(canvas);
+        canvas.restore();
+
+        if (canDrawStart) {
+            float startTop = yCursor + titleLayout.getHeight() + 3f * px;
+            String bottomText = upcomingStartLine;
+            if (rangeHint != null && !rangeHint.isEmpty() && (yBottom - startTop) >= startH * 2f + 2f * px) {
+                CharSequence fitStart = TextUtils.ellipsize(bottomText, startPaint, innerW, TextUtils.TruncateAt.END);
+                canvas.drawText(fitStart, 0, fitStart.length(), innerLeft, startTop - startPaint.ascent(), startPaint);
+
+                TextPaint rangePaint = makeTextPaint(8.4f * px, false, 0xFF8C6812);
+                CharSequence fitRange = TextUtils.ellipsize(rangeHint, rangePaint, innerW, TextUtils.TruncateAt.END);
+                canvas.drawText(fitRange, 0, fitRange.length(), innerLeft, startTop + startH + 1.5f * px - rangePaint.ascent(), rangePaint);
+            } else {
+                CharSequence fitStart = TextUtils.ellipsize(bottomText, startPaint, innerW, TextUtils.TruncateAt.END);
+                canvas.drawText(fitStart, 0, fitStart.length(), innerLeft, startTop - startPaint.ascent(), startPaint);
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // CASO 1: TIRA COMPACTA ACTIVA (2x1, 3x1, 4x1, 5x1 -> heightDp < 118)
+    // -------------------------------------------------------------------------
+    private static void drawCompactStrip(
+            Canvas canvas,
+            float w,
+            float h,
+            float px,
+            int widthDp,
+            int heightDp,
+            ScheduleWidgetStore.WidgetSchedule schedule,
+            ResolvedState state
+    ) {
+        if (!state.hasAnyBlocks || (state.current == null && state.next == null)) {
+            drawActiveCompactEmpty(canvas, w, h, px, schedule, state);
+            return;
+        }
+
+        boolean wideStrip = widthDp >= 210;
+        ClassOccurrence primary = state.current != null ? state.current : state.next;
+        boolean inClass = state.current != null;
 
         if (!wideStrip) {
-            // 2x1 ultra-compacto: mostrar clase actual (con pista de la siguiente) o siguiente clase
-            ClassOccurrence primary = state.current != null ? state.current : state.next;
-            boolean inClass = state.current != null;
-            int accentColor = parseColorSafe(primary.block.color);
+            // 2x1: Tarjeta retro Twitter 2010 directa con barra glossy de acento a la izquierda
+            float padX = 11f * px;
+            float padY = Math.max(6f * px, h * 0.11f);
+            float rightReserve = 26f * px;
 
-            // Barra de acento vertical a la izquierda adaptada al margen curvo de 28dp
-            float barW = 4.5f * px;
-            float barLeft = padX + 2f * px;
-            float barTop = padY + 2f * px;
-            float barBottom = h - padY - (inClass ? 5f * px : 2f * px);
-            Paint barPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            barPaint.setColor(accentColor);
-            canvas.drawRoundRect(new RectF(barLeft, barTop, barLeft + barW, barBottom), barW * 0.5f, barW * 0.5f, barPaint);
+            int accentColor = parseColorSafe(primary.block.color);
+            float barW = 4f * px;
+            float barLeft = padX;
+            float barTop = padY + 1f * px;
+            float barBottom = h - padY - 1f * px;
+            drawGlossyAccentBar(canvas, barLeft, barTop, barW, barBottom - barTop, accentColor, px);
 
             float textLeft = barLeft + barW + 7f * px;
-            float textRight = w - padX - 4f * px;
+            float textRight = w - padX;
+            float topRight = w - rightReserve - 6f * px;
 
-            // Línea 1: Estado (respetando el botón ⇄ arriba a la derecha)
+            TextPaint statusPaint = makeTextPaint(8.0f * px, true, inClass ? 0xFF1A7F37 : 0xFF0077A8);
+            TextPaint titlePaint = makeTextPaint(heightDp >= 78 ? 11.8f * px : 10.6f * px, true, 0xFF1F2428);
+            TextPaint subPaint = makeTextPaint(8.2f * px, false, 0xFF5C7080);
+
+            float statusH = statusPaint.descent() - statusPaint.ascent();
+            float titleH = titlePaint.descent() - titlePaint.ascent();
+            float subH = subPaint.descent() - subPaint.ascent();
+            float progH = inClass ? 5f * px : 0f;
+
+            float y = padY;
+            float yEnd = h - padY;
+
+            // Línea 1: Estado (respetando botón ⇄)
             String statusText = buildStatusTag(state, primary, true);
-            TextPaint statusPaint = makeTextPaint(8.5f * px, true, inClass ? 0xFF1A7F37 : 0xFF0077A8);
-            float statusY = barTop - statusPaint.ascent() * 0.9f;
-            CharSequence fitStatus = TextUtils.ellipsize(
-                    statusText,
-                    statusPaint,
-                    Math.max(20f * px, (w - switchReserveRight - 8f * px) - textLeft),
-                    TextUtils.TruncateAt.END
-            );
-            canvas.drawText(fitStatus, 0, fitStatus.length(), textLeft, statusY, statusPaint);
+            CharSequence fitStatus = TextUtils.ellipsize(statusText, statusPaint, Math.max(20f * px, topRight - textLeft), TextUtils.TruncateAt.END);
+            canvas.drawText(fitStatus, 0, fitStatus.length(), textLeft, y - statusPaint.ascent(), statusPaint);
+            y += statusH + 2.5f * px;
 
-            // Línea 2: Nombre de la materia
-            TextPaint titlePaint = makeTextPaint(heightDp >= 64 ? 12.5f * px : 11f * px, true, 0xFF1F2428);
-            float centerMidY = (barTop + statusPaint.descent() - statusPaint.ascent() + barBottom) * 0.5f;
-            float titleY = centerMidY - (titlePaint.ascent() + titlePaint.descent()) * 0.5f - (heightDp >= 56 ? 4.5f * px : 3f * px);
-            CharSequence fitTitle = TextUtils.ellipsize(
-                    safeTitle(primary.block),
-                    titlePaint,
-                    Math.max(30f * px, textRight - textLeft),
-                    TextUtils.TruncateAt.END
-            );
-            canvas.drawText(fitTitle, 0, fitTitle.length(), textLeft, titleY, titlePaint);
+            // Reservamos barra de progreso + subtexto solo si el título conserva su altura íntegra
+            float avail = yEnd - y;
+            boolean showProg = inClass && (avail - progH >= titleH + 2f * px);
+            float afterProg = avail - (showProg ? progH + 2f * px : 0f);
+            boolean showSub = (afterProg - subH >= titleH + 2f * px);
 
-            // Línea 3: Si está en clase -> "Sig: ..." o horario; si espera -> horario + salón
-            String bottomText;
-            if (inClass && state.next != null) {
-                bottomText = "Sig: " + safeTitle(state.next.block) + " · " + formatShortDayTime(state.next);
-            } else {
-                bottomText = formatCompactTimeAndRoom(primary);
+            float subReserve = (showSub ? subH + 2f * px : 0f) + (showProg ? progH + 2f * px : 0f);
+            float titleBoxH = Math.max(titleH, (yEnd - y) - subReserve);
+            float titleBase = y + (titleBoxH - titleH) * 0.45f - titlePaint.ascent();
+            CharSequence fitTitle = TextUtils.ellipsize(safeTitle(primary.block), titlePaint, Math.max(24f * px, textRight - textLeft), TextUtils.TruncateAt.END);
+            canvas.drawText(fitTitle, 0, fitTitle.length(), textLeft, titleBase, titlePaint);
+
+            if (showSub) {
+                String subText = buildCompactMetaLine(primary, state);
+                float subBase = yEnd - (showProg ? progH + 2.5f * px : 0f) - subPaint.descent();
+                CharSequence fitSub = TextUtils.ellipsize(subText, subPaint, Math.max(24f * px, textRight - textLeft), TextUtils.TruncateAt.END);
+                canvas.drawText(fitSub, 0, fitSub.length(), textLeft, subBase, subPaint);
             }
-            TextPaint subPaint = makeTextPaint(8.8f * px, false, 0xFF556677);
-            float subY = barBottom - subPaint.descent() - 1f * px;
-            CharSequence fitSub = TextUtils.ellipsize(
-                    bottomText,
-                    subPaint,
-                    Math.max(30f * px, textRight - textLeft),
-                    TextUtils.TruncateAt.END
-            );
-            canvas.drawText(fitSub, 0, fitSub.length(), textLeft, subY, subPaint);
 
-            if (inClass) {
-                drawProgressBar(
-                        canvas,
-                        textLeft,
-                        h - padY + 1f * px,
-                        textRight - textLeft,
-                        2.8f * px,
-                        computeProgressRatio(primary.block, state.nowMinutes),
-                        accentColor,
-                        0xFFDDE8EE
+            if (showProg) {
+                drawRetroProgressBar(
+                        canvas, textLeft, yEnd - 3.2f * px, textRight - textLeft, 3.2f * px,
+                        computeProgressRatio(primary.block, state.nowMinutes), accentColor, 0xFFDDE8EE
                 );
             }
             return;
         }
 
-        // 3x1, 4x1, 5x1: Dos tarjetas lado a lado dentro del contenedor
-        float innerLeft = 7f * px;
-        float innerTop = 6f * px;
-        float innerRight = w - 7f * px;
-        float innerBottom = h - 6f * px;
+        // 3x1, 4x1, 5x1: Izquierda tarjeta glossy Twitter 2010 + derecha tarjeta "SIGUIENTE"
+        float innerLeft = 9f * px;
+        float innerTop = 7f * px;
+        float innerRight = w - 9f * px;
+        float innerBottom = h - 7f * px;
         float gap = 7f * px;
         float availW = innerRight - innerLeft - gap;
-        float leftCardW = availW * 0.55f;
-        float rightCardW = availW - leftCardW;
-        float innerR = cornerRInner(w, h, px);
+        float leftW = availW * 0.56f;
+        float innerR = 6f * px;
 
-        ClassOccurrence primary = state.current != null ? state.current : state.next;
-        boolean inClass = state.current != null;
-        RectF leftRect = new RectF(innerLeft, innerTop, innerLeft + leftCardW, innerBottom);
-        drawHeroBlockCard(canvas, leftRect, innerR, px, primary, state, inClass, false);
+        RectF leftRect = new RectF(innerLeft, innerTop, innerLeft + leftW, innerBottom);
+        drawRetroClassCard(canvas, leftRect, innerR, px, primary, state, inClass, false);
 
-        RectF rightRect = new RectF(innerLeft + leftCardW + gap, innerTop, innerRight, innerBottom);
+        RectF rightRect = new RectF(innerLeft + leftW + gap, innerTop, innerRight, innerBottom);
         ClassOccurrence secondary = inClass ? state.next : (!state.later.isEmpty() ? state.later.get(0) : null);
         String rightHeader = inClass ? "SIGUIENTE" : "DESPUÉS";
-        drawCompactSecondaryCard(canvas, rightRect, innerR, px, rightHeader, secondary, 22f * px, schedule);
+        drawCompactRetroSecondaryCard(canvas, rightRect, innerR, px, rightHeader, secondary, 24f * px);
     }
 
-    private static void drawCompactEmpty(
+    private static void drawActiveCompactEmpty(
             Canvas canvas,
             float w,
             float h,
@@ -426,15 +679,13 @@ public final class NextClassWidgetRenderer {
     ) {
         float padX = 14f * px;
         float textRight = w - 30f * px;
-        String top = schedule.name != null ? schedule.name : "Horario";
-        String msg = "past".equals(state.scheduleStatus)
-                ? "Horario finalizado"
-                : state.hasAnyBlocks
-                        ? "¡Sin más clases pendientes!"
-                        : "Sin clases registradas";
+        String top = schedule != null && schedule.name != null ? schedule.name : "Horario activo";
+        String msg = state.hasAnyBlocks
+                ? "¡Sin más clases pendientes!"
+                : "Este horario aún no tiene clases";
 
-        TextPaint topPaint = makeTextPaint(9.5f * px, true, 0xFF056DA1);
-        TextPaint msgPaint = makeTextPaint(11f * px, true, 0xFF445566);
+        TextPaint topPaint = makeTextPaint(9.2f * px, true, 0xFF0077A8);
+        TextPaint msgPaint = makeTextPaint(10.8f * px, true, 0xFF334455);
 
         float cy = h * 0.5f;
         CharSequence fitTop = TextUtils.ellipsize(top, topPaint, Math.max(20f * px, textRight - padX), TextUtils.TruncateAt.END);
@@ -444,7 +695,7 @@ public final class NextClassWidgetRenderer {
     }
 
     // -------------------------------------------------------------------------
-    // CASO 2: MEDIANO / CUADRADO (2x2, 3x2, 4x2, 5x2 -> 92 <= heightDp < 175)
+    // CASO 2: MEDIANO ACTIVO (2x2, 3x2, 4x2, 5x2 -> 118 <= heightDp < 188)
     // -------------------------------------------------------------------------
     private static void drawMediumLayout(
             Canvas canvas,
@@ -457,72 +708,60 @@ public final class NextClassWidgetRenderer {
             ScheduleWidgetStore.WidgetVariant selectedVariant,
             ResolvedState state
     ) {
-        boolean showFullChangeBtn = widthDp >= 200;
-        float headerH = drawRetroHeader(
-                canvas, w, px, 28f * px, schedule, selectedVariant,
+        boolean showFullChangeBtn = widthDp >= 210;
+        String headerTitle = buildScheduleDisplayName(schedule, selectedVariant);
+        float headerH = drawRetroHeaderText(
+                canvas, w, px, 29f * px, headerTitle,
                 showFullChangeBtn ? 70f * px : 32f * px
         );
 
-        float upcomingH = 0f;
-        if ("upcoming".equals(state.scheduleStatus) && heightDp >= 122) {
-            upcomingH = drawUpcomingStrip(canvas, w, headerH, px, schedule, state);
-        }
+        float padX = 11f * px;
+        float padTop = 8f * px;
+        float padBottom = 10f * px;
+        RectF contentBox = new RectF(padX, headerH + padTop, w - padX, h - padBottom);
 
-        float contentTop = headerH + upcomingH + 8f * px;
-        float contentBottom = h - 9f * px;
-        float contentLeft = 10f * px;
-        float contentRight = w - 10f * px;
-
-        if (!state.hasAnyBlocks || "past".equals(state.scheduleStatus) || (state.current == null && state.next == null)) {
-            drawBodyEmptyState(canvas, contentLeft, contentTop, contentRight, contentBottom, px, schedule, state);
+        if (!state.hasAnyBlocks || (state.current == null && state.next == null)) {
+            drawActiveEmptyMessage(canvas, contentBox, px, state);
             return;
         }
 
         ClassOccurrence primary = state.current != null ? state.current : state.next;
         boolean inClass = state.current != null;
         ClassOccurrence secondary = inClass ? state.next : (!state.later.isEmpty() ? state.later.get(0) : null);
+        float innerR = 6f * px;
 
-        if (widthDp < 200) {
-            // 2x2 cuadrado: Hero arriba, tarjeta compacta Siguiente abajo
-            float availH = contentBottom - contentTop;
-            float gap = 6f * px;
-            float heroH = Math.max(48f * px, (availH - gap) * 0.60f);
-            float cardR = 14f * px;
+        if (widthDp < 235) {
+            // Formato compacto vertical (ej. 2x2): solo añadimos fila secundaria si el bloque principal
+            // conserva >= 64dp limpios y queda >= 30dp abajo. De lo contrario, 100% para el bloque principal.
+            float availH = contentBox.height();
+            float secH = 32f * px;
+            boolean canShowSec = secondary != null && (availH - secH - 6f * px >= 64f * px);
+            if (canShowSec) {
+                RectF heroBox = new RectF(contentBox.left, contentBox.top, contentBox.right, contentBox.bottom - secH - 6f * px);
+                drawRetroClassCard(canvas, heroBox, innerR, px, primary, state, inClass, false);
 
-            RectF heroRect = new RectF(contentLeft, contentTop, contentRight, contentTop + heroH);
-            drawHeroBlockCard(canvas, heroRect, cardR, px, primary, state, inClass, false);
-
-            RectF secRect = new RectF(contentLeft, contentTop + heroH + gap, contentRight, contentBottom);
-            drawCompactSecondaryCard(
-                    canvas, secRect, Math.min(18f * px, cornerRInner(w, h, px)), px,
-                    inClass ? "SIGUIENTE" : "DESPUÉS", secondary, 0f, schedule
-            );
+                RectF secBox = new RectF(contentBox.left, heroBox.bottom + 6f * px, contentBox.right, contentBox.bottom);
+                drawRetroNextSingleRow(canvas, secBox, innerR, px, inClass ? "SIGUIENTE" : "DESPUÉS", secondary);
+            } else {
+                drawRetroClassCard(canvas, contentBox, innerR, px, primary, state, inClass, availH >= 88f * px);
+            }
             return;
         }
 
-        // 3x2, 4x2, 5x2 ancho: Dos columnas lado a lado
-        float availW = contentRight - contentLeft;
-        float gap = 9f * px;
-        float leftW = availW * 0.53f;
-        RectF heroRect = new RectF(contentLeft, contentTop, contentLeft + leftW, contentBottom);
-        drawHeroBlockCard(canvas, heroRect, 15f * px, px, primary, state, inClass, true);
+        // Formato ancho 3x2 / 4x2 / 5x2: dos columnas Twitter 2010
+        float gap = 8f * px;
+        float leftW = (contentBox.width() - gap) * 0.54f;
+        RectF leftBox = new RectF(contentBox.left, contentBox.top, contentBox.left + leftW, contentBox.bottom);
+        drawRetroClassCard(canvas, leftBox, innerR, px, primary, state, inClass, leftBox.height() >= 96f * px);
 
-        float rightLeft = contentLeft + leftW + gap;
-        String rightHeading = inClass ? "SIGUIENTE" : "A CONTINUACIÓN";
-        List<ClassOccurrence> rightItems = new ArrayList<>();
-        if (secondary != null) rightItems.add(secondary);
-        if (inClass) {
-            rightItems.addAll(state.later);
-        } else {
-            for (int i = 1; i < state.later.size(); i++) {
-                rightItems.add(state.later.get(i));
-            }
-        }
-        drawUpcomingListColumn(canvas, rightLeft, contentTop, contentRight, contentBottom, px, rightHeading, rightItems, false);
+        RectF rightBox = new RectF(leftBox.right + gap, contentBox.top, contentBox.right, contentBox.bottom);
+        List<ClassOccurrence> queue = buildSecondaryQueue(state, inClass);
+        String listHeader = inClass ? "DESPUÉS DE ESTA CLASE" : "PRÓXIMAS CLASES";
+        drawRetroQueueBox(canvas, rightBox, innerR, px, listHeader, queue, false);
     }
 
     // -------------------------------------------------------------------------
-    // CASO 3: ALTO / GRANDE (2x3, 2x4, 3x3, 4x4, 5x5 -> heightDp >= 175)
+    // CASO 3: GRANDE ACTIVO (2x3+, 3x3+, 4x3+, 5x4+ -> heightDp >= 188)
     // -------------------------------------------------------------------------
     private static void drawLargeLayout(
             Canvas canvas,
@@ -535,88 +774,77 @@ public final class NextClassWidgetRenderer {
             ScheduleWidgetStore.WidgetVariant selectedVariant,
             ResolvedState state
     ) {
-        boolean showFullChangeBtn = widthDp >= 200;
-        float headerH = drawRetroHeader(
-                canvas, w, px, 30f * px, schedule, selectedVariant,
-                showFullChangeBtn ? 72f * px : 34f * px
+        boolean showFullChangeBtn = widthDp >= 210;
+        String headerTitle = buildScheduleDisplayName(schedule, selectedVariant);
+        float headerH = drawRetroHeaderText(
+                canvas, w, px, 29f * px, headerTitle,
+                showFullChangeBtn ? 70f * px : 32f * px
         );
 
-        float upcomingH = 0f;
-        if ("upcoming".equals(state.scheduleStatus)) {
-            upcomingH = drawUpcomingStrip(canvas, w, headerH, px, schedule, state);
-        }
+        float padX = 11f * px;
+        float padTop = 9f * px;
+        float padBottom = 11f * px;
+        RectF contentBox = new RectF(padX, headerH + padTop, w - padX, h - padBottom);
 
-        float contentTop = headerH + upcomingH + 10f * px;
-        float contentBottom = h - 11f * px;
-        float contentLeft = 11f * px;
-        float contentRight = w - 11f * px;
-
-        if (!state.hasAnyBlocks || "past".equals(state.scheduleStatus) || (state.current == null && state.next == null)) {
-            drawBodyEmptyState(canvas, contentLeft, contentTop, contentRight, contentBottom, px, schedule, state);
+        if (!state.hasAnyBlocks || (state.current == null && state.next == null)) {
+            drawActiveEmptyMessage(canvas, contentBox, px, state);
             return;
         }
 
         ClassOccurrence primary = state.current != null ? state.current : state.next;
         boolean inClass = state.current != null;
+        List<ClassOccurrence> queue = buildSecondaryQueue(state, inClass);
+        float innerR = 6f * px;
+        String listHeader = inClass ? "DESPUÉS DE ESTA CLASE" : "PRÓXIMAS CLASES";
 
-        List<ClassOccurrence> upcomingList = new ArrayList<>();
-        if (inClass) {
-            if (state.next != null) upcomingList.add(state.next);
-            upcomingList.addAll(state.later);
-        } else {
-            upcomingList.addAll(state.later);
-        }
+        if (widthDp < 235) {
+            // Estrecho y alto (2x3, 2x4): tarjeta principal con alto máximo razonable + caja retro de próximas
+            float gap = 8f * px;
+            float heroH = Math.max(76f * px, Math.min(112f * px, contentBox.height() * 0.44f));
+            RectF heroBox = new RectF(contentBox.left, contentBox.top, contentBox.right, contentBox.top + heroH);
+            drawRetroClassCard(canvas, heroBox, innerR, px, primary, state, inClass, true);
 
-        if (widthDp < 245) {
-            // Vertical alto (2x3, 2x4): Hero arriba + lista vertical de próximas clases abajo
-            float availH = contentBottom - contentTop;
-            float heroH = Math.min(118f * px, Math.max(88f * px, availH * 0.42f));
-            RectF heroRect = new RectF(contentLeft, contentTop, contentRight, contentTop + heroH);
-            drawHeroBlockCard(canvas, heroRect, 16f * px, px, primary, state, inClass, true);
-
-            String heading = inClass ? "SIGUIENTE Y PRÓXIMAS" : "MÁS ADELANTE";
-            drawUpcomingListColumn(
-                    canvas, contentLeft, contentTop + heroH + 10f * px, contentRight, contentBottom,
-                    px, heading, upcomingList, true
-            );
+            RectF queueBox = new RectF(contentBox.left, heroBox.bottom + gap, contentBox.right, contentBox.bottom);
+            if (queueBox.height() >= 48f * px) {
+                drawRetroQueueBox(canvas, queueBox, innerR, px, listHeader, queue, false);
+            }
             return;
         }
 
-        // Dashboard amplio (3x3, 4x3, 4x4, 5x5): Hero + Resumen a la izq, lista completa a la der
-        float availW = contentRight - contentLeft;
-        float colGap = 11f * px;
-        float leftW = availW * 0.47f;
-        float availH = contentBottom - contentTop;
-        float summaryH = Math.min(82f * px, Math.max(58f * px, availH * 0.30f));
-        float rowGap = 9f * px;
+        // Ancho y alto (3x3, 4x3, 4x4, 5x4): 2 columnas proporcionadas estilo Twitter 2010
+        float gap = 9f * px;
+        float leftW = (contentBox.width() - gap) * 0.47f;
+        float leftAvailH = contentBox.height();
 
-        RectF heroRect = new RectF(contentLeft, contentTop, contentLeft + leftW, contentBottom - summaryH - rowGap);
-        drawHeroBlockCard(canvas, heroRect, 16f * px, px, primary, state, inClass, true);
+        // Limitamos la tarjeta de color para que nunca parezca un rectángulo enorme vacío
+        float maxHeroH = heightDp >= 260 ? 132f * px : 118f * px;
+        boolean showSummaryCard = leftAvailH >= 150f * px;
+        float summaryH = showSummaryCard ? Math.min(70f * px, Math.max(54f * px, leftAvailH * 0.34f)) : 0f;
+        float heroH = showSummaryCard
+                ? Math.min(maxHeroH, leftAvailH - summaryH - gap)
+                : Math.min(maxHeroH, leftAvailH);
 
-        RectF summaryRect = new RectF(contentLeft, heroRect.bottom + rowGap, contentLeft + leftW, contentBottom);
-        drawSummaryCard(canvas, summaryRect, 14f * px, px, schedule, selectedVariant, state);
+        RectF heroBox = new RectF(contentBox.left, contentBox.top, contentBox.left + leftW, contentBox.top + heroH);
+        drawRetroClassCard(canvas, heroBox, innerR, px, primary, state, inClass, true);
 
-        String rightHeading = inClass ? "SIGUIENTE Y PRÓXIMAS" : "DESPUÉS DE ESTA CLASE";
-        drawUpcomingListColumn(
-                canvas, contentLeft + leftW + colGap, contentTop, contentRight, contentBottom,
-                px, rightHeading, upcomingList, true
-        );
+        if (showSummaryCard) {
+            RectF sumBox = new RectF(heroBox.left, heroBox.bottom + gap, heroBox.right, heroBox.bottom + gap + summaryH);
+            drawDaySummaryCard(canvas, sumBox, innerR, px, schedule, selectedVariant, state);
+        }
+
+        RectF rightBox = new RectF(heroBox.right + gap, contentBox.top, contentBox.right, contentBox.bottom);
+        drawRetroQueueBox(canvas, rightBox, innerR, px, listHeader, queue, true);
     }
 
     // -------------------------------------------------------------------------
-    // COMPONENTES VISUALES REUTILIZABLES DEL CANVAS
+    // COMPONENTES VISUALES TWITTER 2010
     // -------------------------------------------------------------------------
-    private static float cornerRInner(float w, float h, float px) {
-        return Math.max(8f * px, Math.min(28f * px, Math.min(w, h) * 0.48f) - 8f * px);
-    }
-
-    private static float drawRetroHeader(
+    private static float drawRetroHeaderText(
             Canvas canvas,
             float w,
             float px,
             float headerH,
-            ScheduleWidgetStore.WidgetSchedule schedule,
-            ScheduleWidgetStore.WidgetVariant selectedVariant,
+            String title,
             float rightReserved
     ) {
         Paint hdrPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -633,56 +861,16 @@ public final class NextClassWidgetRenderer {
         linePaint.setStrokeWidth(Math.max(1f, 1f * px));
         canvas.drawLine(0f, headerH, w, headerH, linePaint);
 
-        float leftPad = 16f * px;
-        TextPaint titlePaint = makeTextPaint(11.5f * px, true, 0xFF222222);
+        float leftPad = 15f * px;
+        TextPaint titlePaint = makeTextPaint(12.0f * px, true, 0xFF222222);
         float titleY = headerH * 0.5f - (titlePaint.ascent() + titlePaint.descent()) * 0.5f;
-        float availTitleW = Math.max(40f * px, w - leftPad - rightReserved);
-
-        String baseName = schedule.name != null ? schedule.name : "Horario";
-        String fullTitle = (selectedVariant != null && selectedVariant.name != null && !selectedVariant.name.isEmpty())
-                ? baseName + " · " + selectedVariant.name
-                : baseName;
-
-        CharSequence fitTitle = TextUtils.ellipsize(fullTitle, titlePaint, availTitleW, TextUtils.TruncateAt.END);
-        canvas.drawText(fitTitle, 0, fitTitle.length(), leftPad, titleY, titlePaint);
+        float availW = Math.max(40f * px, w - leftPad - rightReserved);
+        CharSequence fit = TextUtils.ellipsize(title != null ? title : "Mi diario", titlePaint, availW, TextUtils.TruncateAt.END);
+        canvas.drawText(fit, 0, fit.length(), leftPad, titleY, titlePaint);
         return headerH;
     }
 
-    private static float drawUpcomingStrip(
-            Canvas canvas,
-            float w,
-            float barTop,
-            float px,
-            ScheduleWidgetStore.WidgetSchedule schedule,
-            ResolvedState state
-    ) {
-        float barH = 17f * px;
-        float barBottom = barTop + barH;
-
-        Paint upBg = new Paint();
-        upBg.setColor(0xFFFFF8DF);
-        canvas.drawRect(0f, barTop, w, barBottom, upBg);
-
-        Paint upLine = new Paint(Paint.ANTI_ALIAS_FLAG);
-        upLine.setColor(0xFFE5CE82);
-        upLine.setStrokeWidth(Math.max(1f, 0.9f * px));
-        canvas.drawLine(0f, barBottom, w, barBottom, upLine);
-
-        float leftPad = 14f * px;
-        long dUntil = Math.max(1L, state.daysUntilStart);
-        String dayMonthEs = formatDayAndMonthEs(schedule.startDate);
-        String text = "Horario próximo · Inicia en "
-                + dUntil + (dUntil == 1 ? " día" : " días")
-                + (dayMonthEs != null ? " (" + dayMonthEs + ")" : "");
-
-        TextPaint upPaint = makeTextPaint(8.2f * px, true, 0xFF7A5908);
-        float textY = barTop + barH * 0.5f - (upPaint.ascent() + upPaint.descent()) * 0.5f;
-        CharSequence fit = TextUtils.ellipsize(text, upPaint, Math.max(30f * px, w - leftPad * 2f), TextUtils.TruncateAt.END);
-        canvas.drawText(fit, 0, fit.length(), leftPad, textY, upPaint);
-        return barH;
-    }
-
-    private static void drawHeroBlockCard(
+    private static void drawRetroClassCard(
             Canvas canvas,
             RectF rect,
             float radius,
@@ -695,377 +883,515 @@ public final class NextClassWidgetRenderer {
         int cardColor = parseColorSafe(occ.block.color);
         boolean lightBg = isLightColor(cardColor);
         int textPrimary = lightBg ? 0xFF1F2428 : 0xFFFFFFFF;
-        int textSecondary = lightBg ? 0xD91F2428 : 0xEBFFFFFF;
-        int pillBg = lightBg ? 0x26000000 : 0x33FFFFFF;
-        int trackBg = lightBg ? 0x30000000 : 0x3DFFFFFF;
+        int textSecondary = lightBg ? 0xDD1F2428 : 0xEBFFFFFF;
+        int eyebrowBg = lightBg ? 0x16000000 : 0x26000000;
+        int eyebrowLine = lightBg ? 0x26000000 : 0x2EFFFFFF;
+        int trackBg = lightBg ? 0x2E000000 : 0x3DFFFFFF;
         int progressFill = lightBg ? 0xCC1F2428 : 0xF5FFFFFF;
 
+        Path boxPath = new Path();
+        boxPath.addRoundRect(rect, radius, radius, Path.Direction.CW);
+
+        // Gradiente brillante estilo bloque Web 2.0 / Twitter 2010
+        int topTint = blendColor(cardColor, 0xFFFFFFFF, 0.22f);
+        int midTopTint = blendColor(cardColor, 0xFFFFFFFF, 0.06f);
+        int botShade = blendColor(cardColor, 0xFF000000, 0.10f);
+
         Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        fillPaint.setColor(cardColor);
-        canvas.drawRoundRect(rect, radius, radius, fillPaint);
+        fillPaint.setShader(new LinearGradient(
+                0f, rect.top, 0f, rect.bottom,
+                new int[]{topTint, midTopTint, cardColor, botShade},
+                new float[]{0f, 0.48f, 0.50f, 1f},
+                Shader.TileMode.CLAMP
+        ));
+        canvas.drawPath(boxPath, fillPaint);
 
-        Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        strokePaint.setStyle(Paint.Style.STROKE);
-        strokePaint.setStrokeWidth(Math.max(1f, 1f * px));
-        strokePaint.setColor(lightBg ? 0x33000000 : 0x29000000);
-        canvas.drawRoundRect(rect, radius, radius, strokePaint);
+        // Cabecera interna sutil y línea superior de brillo
+        canvas.save();
+        canvas.clipPath(boxPath);
 
-        float padX = generousSpacing ? 11f * px : 9f * px;
-        float padY = generousSpacing ? 10f * px : 7.5f * px;
+        float stripH = Math.max(15f * px, Math.min(20f * px, rect.height() * 0.22f));
+        Paint stripBgPaint = new Paint();
+        stripBgPaint.setColor(eyebrowBg);
+        canvas.drawRect(rect.left, rect.top, rect.right, rect.top + stripH, stripBgPaint);
+
+        Paint stripDivPaint = new Paint();
+        stripDivPaint.setColor(eyebrowLine);
+        stripDivPaint.setStrokeWidth(Math.max(1f, 0.8f * px));
+        canvas.drawLine(rect.left, rect.top + stripH, rect.right, rect.top + stripH, stripDivPaint);
+
+        Paint topHighlight = new Paint();
+        topHighlight.setColor(0x45FFFFFF);
+        topHighlight.setStrokeWidth(Math.max(1f, 1f * px));
+        canvas.drawLine(rect.left, rect.top + 0.6f * px, rect.right, rect.top + 0.6f * px, topHighlight);
+
+        float padX = generousSpacing ? 10f * px : 8.5f * px;
+        float padBottom = generousSpacing ? 8f * px : 6.5f * px;
         float innerLeft = rect.left + padX;
         float innerRight = rect.right - padX;
-        float innerW = Math.max(30f * px, innerRight - innerLeft);
-        float yCursor = rect.top + padY;
+        float innerW = Math.max(24f * px, innerRight - innerLeft);
 
-        // Píldora superior de estado ("EN CLASE · 28 min" o "SIGUIENTE · En 15 min")
-        String pillLabel = buildStatusTag(state, occ, false);
-        TextPaint pillPaint = makeTextPaint((generousSpacing ? 8.5f : 7.8f) * px, true, textPrimary);
-        float pillTextW = pillPaint.measureText(pillLabel);
-        float pillPadH = 6f * px;
-        float pillH = generousSpacing ? 16f * px : 14f * px;
-        float pillW = Math.min(innerW, pillTextW + pillPadH * 2f);
+        // Texto dentro de la franja superior
+        String tagLabel = buildStatusTag(state, occ, rect.width() < 155f * px);
+        TextPaint tagPaint = makeTextPaint((generousSpacing ? 8.0f : 7.4f) * px, true, textPrimary);
+        float tagY = rect.top + stripH * 0.5f - (tagPaint.ascent() + tagPaint.descent()) * 0.5f;
+        CharSequence fitTag = TextUtils.ellipsize(tagLabel, tagPaint, innerW, TextUtils.TruncateAt.END);
+        canvas.drawText(fitTag, 0, fitTag.length(), innerLeft, tagY, tagPaint);
 
-        Paint pillBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        pillBgPaint.setColor(pillBg);
-        RectF pillRect = new RectF(innerLeft, yCursor, innerLeft + pillW, yCursor + pillH);
-        canvas.drawRoundRect(pillRect, pillH * 0.5f, pillH * 0.5f, pillBgPaint);
-
-        CharSequence fitPill = TextUtils.ellipsize(pillLabel, pillPaint, Math.max(10f * px, pillW - pillPadH * 1.4f), TextUtils.TruncateAt.END);
-        float pillTextY = pillRect.centerY() - (pillPaint.ascent() + pillPaint.descent()) * 0.5f;
-        canvas.drawText(fitPill, 0, fitPill.length(), innerLeft + pillPadH * 0.7f, pillTextY, pillPaint);
-
-        yCursor += pillH + (generousSpacing ? 6f * px : 4f * px);
-
-        // Pie reservado: hora + salón + barra de progreso opcional
-        float bottomReserve = inClass ? (generousSpacing ? 34f * px : 26f * px) : (generousSpacing ? 26f * px : 20f * px);
-        float titleMaxH = Math.max(14f * px, (rect.bottom - padY - bottomReserve) - yCursor);
+        // Presupuesto vertical estricto entre la franja superior y el borde inferior (CERO solapamientos)
+        float bodyTop = rect.top + stripH + (generousSpacing ? 6f * px : 4.5f * px);
+        float bodyBottom = rect.bottom - padBottom;
+        float totalBodyH = Math.max(0f, bodyBottom - bodyTop);
 
         float titleSize = generousSpacing
-                ? (rect.height() >= 120f * px ? 15.5f * px : 13.5f * px)
-                : (rect.height() >= 76f * px ? 12.2f * px : 10.8f * px);
+                ? (rect.height() >= 112f * px ? 14.5f * px : 13.0f * px)
+                : (rect.height() >= 76f * px ? 11.8f * px : 10.6f * px);
         TextPaint titlePaint = makeTextPaint(titleSize, true, textPrimary);
+        float titleLineH = titlePaint.descent() - titlePaint.ascent();
 
-        int maxLines = titleMaxH >= titleSize * 2.2f ? 2 : 1;
+        TextPaint timePaint = makeTextPaint((generousSpacing ? 9.4f : 8.4f) * px, true, textSecondary);
+        float timeLineH = timePaint.descent() - timePaint.ascent();
+
+        String roomLine = formatRoomAndGroup(occ.block);
+        TextPaint roomPaint = makeTextPaint((generousSpacing ? 8.8f : 8.0f) * px, false, textSecondary);
+        float roomLineH = roomPaint.descent() - roomPaint.ascent();
+
+        float progBarH = 3.2f * px;
+        float minTitleH = titleLineH + 2f * px;
+
+        boolean showTime = false;
+        boolean showRoom = false;
+        boolean showProg = false;
+        float footerUsed = 0f;
+
+        if (totalBodyH - (timeLineH + 3f * px) >= minTitleH) {
+            showTime = true;
+            footerUsed += timeLineH + 3f * px;
+        }
+        if (inClass && (totalBodyH - footerUsed - (progBarH + 4f * px) >= minTitleH)) {
+            showProg = true;
+            footerUsed += progBarH + 4f * px;
+        }
+        if (!roomLine.isEmpty() && (totalBodyH - footerUsed - (roomLineH + 2f * px) >= minTitleH)) {
+            showRoom = true;
+            footerUsed += roomLineH + 2f * px;
+        }
+
+        float titleAreaH = Math.max(titleLineH, totalBodyH - footerUsed);
+        int maxTitleLines = titleAreaH >= titleLineH * 2.15f ? 2 : 1;
+
         StaticLayout titleLayout = StaticLayout.Builder
                 .obtain(safeTitle(occ.block), 0, safeTitle(occ.block).length(), titlePaint, Math.max(20, Math.round(innerW)))
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-                .setMaxLines(maxLines)
+                .setMaxLines(maxTitleLines)
                 .setEllipsize(TextUtils.TruncateAt.END)
                 .setIncludePad(false)
                 .build();
 
+        float titleOffset = Math.max(0f, (titleAreaH - titleLayout.getHeight()) * 0.40f);
         canvas.save();
-        float titleCenterOffset = Math.max(0f, (titleMaxH - titleLayout.getHeight()) * 0.35f);
-        canvas.translate(innerLeft, yCursor + titleCenterOffset);
+        canvas.clipRect(innerLeft, bodyTop, innerRight, bodyTop + titleAreaH);
+        canvas.translate(innerLeft, bodyTop + titleOffset);
         titleLayout.draw(canvas);
         canvas.restore();
 
-        // Hora y salón abajo
-        float barReserve = inClass ? (generousSpacing ? 8f * px : 6f * px) : 0f;
-        float footerBottom = rect.bottom - padY - barReserve;
-
-        String timeLine = formatOccurrenceRange(occ);
-        String roomLine = formatRoomAndGroup(occ.block);
-
-        TextPaint subPaint = makeTextPaint((generousSpacing ? 9.5f : 8.5f) * px, false, textSecondary);
-        if (roomLine != null && !roomLine.isEmpty() && generousSpacing && rect.height() >= 95f * px) {
-            CharSequence fitRoom = TextUtils.ellipsize(roomLine, subPaint, innerW, TextUtils.TruncateAt.END);
-            float roomY = footerBottom - subPaint.descent();
-            canvas.drawText(fitRoom, 0, fitRoom.length(), innerLeft, roomY, subPaint);
-
-            TextPaint timePaint = makeTextPaint(9.8f * px, true, textPrimary);
-            CharSequence fitTime = TextUtils.ellipsize(timeLine, timePaint, innerW, TextUtils.TruncateAt.END);
-            float timeY = roomY + subPaint.ascent() - 2.5f * px - timePaint.descent();
-            canvas.drawText(fitTime, 0, fitTime.length(), innerLeft, timeY, timePaint);
-        } else {
-            String combined = roomLine != null && !roomLine.isEmpty() ? timeLine + " · " + roomLine : timeLine;
-            CharSequence fitSub = TextUtils.ellipsize(combined, subPaint, innerW, TextUtils.TruncateAt.END);
-            canvas.drawText(fitSub, 0, fitSub.length(), innerLeft, footerBottom - subPaint.descent(), subPaint);
-        }
-
-        if (inClass) {
-            drawProgressBar(
-                    canvas,
-                    innerLeft,
-                    rect.bottom - padY - 3.2f * px,
-                    innerW,
-                    3.2f * px,
-                    computeProgressRatio(occ.block, state.nowMinutes),
-                    progressFill,
-                    trackBg
+        // Dibujo de pie estrictamente desde abajo hacia arriba sin tocar titleArea
+        float yFooter = bodyBottom;
+        if (showProg) {
+            float barTop = yFooter - progBarH;
+            drawRetroProgressBar(
+                    canvas, innerLeft, barTop, innerW, progBarH,
+                    computeProgressRatio(occ.block, state.nowMinutes), progressFill, trackBg
             );
+            yFooter = barTop - 4f * px;
         }
+        if (showRoom) {
+            float roomBase = yFooter - roomPaint.descent();
+            CharSequence fitRoom = TextUtils.ellipsize(roomLine, roomPaint, innerW, TextUtils.TruncateAt.END);
+            canvas.drawText(fitRoom, 0, fitRoom.length(), innerLeft, roomBase, roomPaint);
+            yFooter = roomBase + roomPaint.ascent() - 2f * px;
+        }
+        if (showTime) {
+            String timeStr = showRoom ? formatOccurrenceRange(occ) : formatCompactTimeAndRoom(occ);
+            float timeBase = yFooter - timePaint.descent();
+            CharSequence fitTime = TextUtils.ellipsize(timeStr, timePaint, innerW, TextUtils.TruncateAt.END);
+            canvas.drawText(fitTime, 0, fitTime.length(), innerLeft, timeBase, timePaint);
+        }
+
+        canvas.restore();
+
+        Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        strokePaint.setStyle(Paint.Style.STROKE);
+        strokePaint.setStrokeWidth(Math.max(1f, 1f * px));
+        strokePaint.setColor(lightBg ? 0x45000000 : 0x58000000);
+        canvas.drawPath(boxPath, strokePaint);
     }
 
-    private static void drawCompactSecondaryCard(
+    private static void drawCompactRetroSecondaryCard(
             Canvas canvas,
             RectF rect,
             float radius,
             float px,
             String sectionTag,
             ClassOccurrence occ,
-            float topRightInset,
-            ScheduleWidgetStore.WidgetSchedule schedule
+            float topRightInset
     ) {
-        Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        bgPaint.setColor(0xFFF3F8FB);
-        canvas.drawRoundRect(rect, radius, radius, bgPaint);
+        Path path = new Path();
+        path.addRoundRect(rect, radius, radius, Path.Direction.CW);
 
-        Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        strokePaint.setStyle(Paint.Style.STROKE);
-        strokePaint.setStrokeWidth(Math.max(1f, 1f * px));
-        strokePaint.setColor(0xFFD2E2EC);
-        canvas.drawRoundRect(rect, radius, radius, strokePaint);
+        Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bg.setColor(Color.WHITE);
+        canvas.drawPath(path, bg);
 
-        float padX = 9f * px;
-        float padY = 6.5f * px;
+        canvas.save();
+        canvas.clipPath(path);
+
+        float stripH = 16f * px;
+        Paint hdrBg = new Paint();
+        hdrBg.setShader(new LinearGradient(
+                0f, rect.top, 0f, rect.top + stripH,
+                0xFFF5FAFD, 0xFFE8F3F9,
+                Shader.TileMode.CLAMP
+        ));
+        canvas.drawRect(rect.left, rect.top, rect.right, rect.top + stripH, hdrBg);
+
+        Paint hdrLine = new Paint();
+        hdrLine.setColor(0xFFD5E4ED);
+        hdrLine.setStrokeWidth(Math.max(1f, 0.9f * px));
+        canvas.drawLine(rect.left, rect.top + stripH, rect.right, rect.top + stripH, hdrLine);
+
+        float padX = 8.5f * px;
         float innerLeft = rect.left + padX;
         float innerRight = rect.right - padX;
         float innerW = Math.max(20f * px, innerRight - innerLeft);
 
-        TextPaint tagPaint = makeTextPaint(7.6f * px, true, 0xFF0077A8);
-        float tagY = rect.top + padY - tagPaint.ascent();
-        CharSequence fitTag = TextUtils.ellipsize(
-                sectionTag, tagPaint, Math.max(16f * px, innerW - topRightInset), TextUtils.TruncateAt.END
-        );
+        TextPaint tagPaint = makeTextPaint(7.4f * px, true, 0xFF445566);
+        float tagY = rect.top + stripH * 0.5f - (tagPaint.ascent() + tagPaint.descent()) * 0.5f;
+        CharSequence fitTag = TextUtils.ellipsize(sectionTag, tagPaint, Math.max(16f * px, innerW - topRightInset), TextUtils.TruncateAt.END);
         canvas.drawText(fitTag, 0, fitTag.length(), innerLeft, tagY, tagPaint);
 
+        float bodyTop = rect.top + stripH + 4.5f * px;
+        float bodyBottom = rect.bottom - 5.5f * px;
+        float bodyH = Math.max(12f * px, bodyBottom - bodyTop);
+
         if (occ == null) {
-            TextPaint nonePaint = makeTextPaint(9.2f * px, false, 0xFF667788);
-            float midY = (rect.top + padY + 11f * px + rect.bottom - padY) * 0.5f - (nonePaint.ascent() + nonePaint.descent()) * 0.5f;
-            String emptyMsg = "active".equals(scheduleStatusOf(schedule)) ? "Sin más clases próximas" : "Inicio del periodo";
-            CharSequence fitNone = TextUtils.ellipsize(emptyMsg, nonePaint, innerW, TextUtils.TruncateAt.END);
-            canvas.drawText(fitNone, 0, fitNone.length(), innerLeft, midY, nonePaint);
-            return;
+            TextPaint nonePaint = makeTextPaint(8.8f * px, false, 0xFF667788);
+            CharSequence fitNone = TextUtils.ellipsize("Sin más clases próximas", nonePaint, innerW, TextUtils.TruncateAt.END);
+            canvas.drawText(fitNone, 0, fitNone.length(), innerLeft, bodyTop + bodyH * 0.5f - (nonePaint.ascent() + nonePaint.descent()) * 0.5f, nonePaint);
+        } else {
+            int barColor = parseColorSafe(occ.block.color);
+            float barW = 3.5f * px;
+            drawGlossyAccentBar(canvas, innerLeft, bodyTop + 1f * px, barW, Math.max(10f * px, bodyH - 2f * px), barColor, px);
+
+            float tx = innerLeft + barW + 6f * px;
+            float tw = Math.max(20f * px, innerRight - tx);
+
+            TextPaint titlePaint = makeTextPaint(9.8f * px, true, 0xFF222222);
+            TextPaint subPaint = makeTextPaint(8.1f * px, false, 0xFF5C7080);
+            float titleH = titlePaint.descent() - titlePaint.ascent();
+            float subH = subPaint.descent() - subPaint.ascent();
+
+            boolean showSub = bodyH >= titleH + subH + 2f * px;
+            float titleAreaH = showSub ? bodyH - subH - 2f * px : bodyH;
+            float titleBase = bodyTop + (titleAreaH - titleH) * 0.5f - titlePaint.ascent();
+
+            CharSequence fitTitle = TextUtils.ellipsize(safeTitle(occ.block), titlePaint, tw, TextUtils.TruncateAt.END);
+            canvas.drawText(fitTitle, 0, fitTitle.length(), tx, titleBase, titlePaint);
+
+            if (showSub) {
+                String subStr = buildCompactQueueSub(occ);
+                CharSequence fitSub = TextUtils.ellipsize(subStr, subPaint, tw, TextUtils.TruncateAt.END);
+                canvas.drawText(fitSub, 0, fitSub.length(), tx, bodyBottom - subPaint.descent(), subPaint);
+            }
         }
 
-        int dotColor = parseColorSafe(occ.block.color);
-        float dotR = 3.5f * px;
-        float titleAreaTop = rect.top + padY + 11f * px;
-        float bottomY = rect.bottom - padY;
-        float midTitleY = (titleAreaTop + bottomY - 11f * px) * 0.5f;
+        canvas.restore();
 
-        Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        dotPaint.setColor(dotColor);
-        canvas.drawCircle(innerLeft + dotR, midTitleY, dotR, dotPaint);
-
-        TextPaint titlePaint = makeTextPaint(10.2f * px, true, 0xFF222222);
-        float titleBaseline = midTitleY - (titlePaint.ascent() + titlePaint.descent()) * 0.5f;
-        float textX = innerLeft + dotR * 2f + 5f * px;
-        CharSequence fitTitle = TextUtils.ellipsize(
-                safeTitle(occ.block), titlePaint, Math.max(20f * px, innerRight - textX), TextUtils.TruncateAt.END
-        );
-        canvas.drawText(fitTitle, 0, fitTitle.length(), textX, titleBaseline, titlePaint);
-
-        TextPaint subPaint = makeTextPaint(8.3f * px, false, 0xFF556677);
-        String meta = formatOccurrenceRange(occ);
-        String room = formatRoomTag(occ.block.room);
-        if (!room.isEmpty()) {
-            meta = meta + " · " + room;
-        }
-        CharSequence fitMeta = TextUtils.ellipsize(meta, subPaint, innerW, TextUtils.TruncateAt.END);
-        canvas.drawText(fitMeta, 0, fitMeta.length(), innerLeft, bottomY - subPaint.descent(), subPaint);
+        Paint border = new Paint(Paint.ANTI_ALIAS_FLAG);
+        border.setStyle(Paint.Style.STROKE);
+        border.setStrokeWidth(Math.max(1f, 1f * px));
+        border.setColor(0xFFC2D6E2);
+        canvas.drawPath(path, border);
     }
 
-    private static void drawUpcomingListColumn(
+    private static void drawRetroNextSingleRow(
             Canvas canvas,
-            float left,
-            float top,
-            float right,
-            float bottom,
+            RectF box,
+            float radius,
             float px,
-            String heading,
-            List<ClassOccurrence> items,
-            boolean showExtended
+            String tag,
+            ClassOccurrence occ
     ) {
-        TextPaint headPaint = makeTextPaint(8.2f * px, true, 0xFF556677);
-        float headY = top - headPaint.ascent();
-        canvas.drawText(heading, left, headY, headPaint);
+        Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bg.setShader(new LinearGradient(
+                0f, box.top, 0f, box.bottom,
+                0xFFFFFFFF, 0xFFF3F8FB,
+                Shader.TileMode.CLAMP
+        ));
+        canvas.drawRoundRect(box, radius, radius, bg);
 
-        float listTop = top + 14f * px;
-        float availH = Math.max(0f, bottom - listTop);
-        if (availH < 24f * px) return;
+        Paint border = new Paint(Paint.ANTI_ALIAS_FLAG);
+        border.setStyle(Paint.Style.STROKE);
+        border.setStrokeWidth(Math.max(1f, 1f * px));
+        border.setColor(0xFFC2D6E2);
+        canvas.drawRoundRect(box, radius, radius, border);
+
+        float padX = 8f * px;
+        float barW = 3.5f * px;
+        drawGlossyAccentBar(canvas, box.left + padX, box.top + 5f * px, barW, box.height() - 10f * px, parseColorSafe(occ.block.color), px);
+
+        float tx = box.left + padX + barW + 6f * px;
+        float tw = Math.max(24f * px, box.right - padX - tx);
+
+        TextPaint tagPaint = makeTextPaint(7.2f * px, true, 0xFF0077A8);
+        TextPaint titlePaint = makeTextPaint(9.4f * px, true, 0xFF222222);
+
+        String fullLabel = tag + ": " + safeTitle(occ.block);
+        CharSequence fitTitle = TextUtils.ellipsize(fullLabel, titlePaint, tw, TextUtils.TruncateAt.END);
+        canvas.drawText(fitTitle, 0, fitTitle.length(), tx, box.top + 4.5f * px - titlePaint.ascent(), titlePaint);
+
+        String timeStr = formatShortDayTime(occ);
+        CharSequence fitSub = TextUtils.ellipsize(timeStr, tagPaint, tw, TextUtils.TruncateAt.END);
+        canvas.drawText(fitSub, 0, fitSub.length(), tx, box.bottom - 4.5f * px - tagPaint.descent(), tagPaint);
+    }
+
+    private static void drawRetroQueueBox(
+            Canvas canvas,
+            RectF box,
+            float radius,
+            float px,
+            String headerText,
+            List<ClassOccurrence> items,
+            boolean showRoomWhenFits
+    ) {
+        Path path = new Path();
+        path.addRoundRect(box, radius, radius, Path.Direction.CW);
+
+        Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bg.setColor(Color.WHITE);
+        canvas.drawPath(path, bg);
+
+        canvas.save();
+        canvas.clipPath(path);
+
+        float hdrH = 19f * px;
+        Paint hdrBg = new Paint();
+        hdrBg.setShader(new LinearGradient(
+                0f, box.top, 0f, box.top + hdrH,
+                0xFFF5FAFD, 0xFFE8F3F9,
+                Shader.TileMode.CLAMP
+        ));
+        canvas.drawRect(box.left, box.top, box.right, box.top + hdrH, hdrBg);
+
+        Paint hdrLine = new Paint();
+        hdrLine.setColor(0xFFD5E4ED);
+        hdrLine.setStrokeWidth(Math.max(1f, 0.9f * px));
+        canvas.drawLine(box.left, box.top + hdrH, box.right, box.top + hdrH, hdrLine);
+
+        TextPaint hdrPaint = makeTextPaint(7.4f * px, true, 0xFF445566);
+        float hdrTextY = box.top + hdrH * 0.5f - (hdrPaint.ascent() + hdrPaint.descent()) * 0.5f;
+        CharSequence fitHdr = TextUtils.ellipsize(headerText, hdrPaint, Math.max(20f * px, box.width() - 16f * px), TextUtils.TruncateAt.END);
+        canvas.drawText(fitHdr, 0, fitHdr.length(), box.left + 8.5f * px, hdrTextY, hdrPaint);
+
+        float listTop = box.top + hdrH;
+        float listH = Math.max(0f, box.bottom - listTop);
 
         if (items == null || items.isEmpty()) {
-            RectF emptyRect = new RectF(left, listTop, right, Math.min(bottom, listTop + 48f * px));
-            Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
-            bg.setColor(0xFFF6FAFC);
-            canvas.drawRoundRect(emptyRect, 10f * px, 10f * px, bg);
-            Paint st = new Paint(Paint.ANTI_ALIAS_FLAG);
-            st.setStyle(Paint.Style.STROKE);
-            st.setStrokeWidth(Math.max(1f, 0.9f * px));
-            st.setColor(0xFFD7E6EE);
-            canvas.drawRoundRect(emptyRect, 10f * px, 10f * px, st);
-
-            TextPaint emptyP = makeTextPaint(9.5f * px, false, 0xFF667788);
-            emptyP.setTextAlign(Paint.Align.CENTER);
-            canvas.drawText(
-                    "No hay más clases próximas",
-                    emptyRect.centerX(),
-                    emptyRect.centerY() - (emptyP.ascent() + emptyP.descent()) * 0.5f,
-                    emptyP
-            );
+            TextPaint emptyP = makeTextPaint(9.0f * px, false, 0xFF667788);
+            CharSequence fitE = TextUtils.ellipsize("Sin más clases próximas", emptyP, Math.max(20f * px, box.width() - 16f * px), TextUtils.TruncateAt.END);
+            canvas.drawText(fitE, 0, fitE.length(), box.left + 8.5f * px, listTop + listH * 0.5f - (emptyP.ascent() + emptyP.descent()) * 0.5f, emptyP);
+            canvas.restore();
+            drawThinBorder(canvas, path, 0xFFC2D6E2, px);
             return;
         }
 
-        float rowGap = 5.5f * px;
-        float desiredRowH = showExtended ? 40f * px : 36f * px;
-        int maxFit = Math.max(1, (int) Math.floor((availH + rowGap) / (desiredRowH + rowGap)));
-        int count = Math.min(items.size(), maxFit);
-        float rowH = Math.min(48f * px, (availH - (count - 1) * rowGap) / count);
+        float minRowH = 29f * px;
+        int maxRows = Math.min(items.size(), Math.max(1, (int) Math.floor(listH / minRowH)));
+        float rowH = Math.min(40f * px, listH / maxRows);
 
-        float curY = listTop;
-        for (int i = 0; i < count; i++) {
-            ClassOccurrence occ = items.get(i);
-            RectF rowRect = new RectF(left, curY, right, curY + rowH);
-            boolean highlightFirst = i == 0;
+        Paint dividerPaint = new Paint();
+        dividerPaint.setColor(0xFFDCE7EE);
+        dividerPaint.setStrokeWidth(Math.max(1f, 0.9f * px));
 
-            Paint rowBg = new Paint(Paint.ANTI_ALIAS_FLAG);
-            rowBg.setColor(highlightFirst ? 0xFFEEF7FC : 0xFFF7FAFC);
-            canvas.drawRoundRect(rowRect, 10f * px, 10f * px, rowBg);
+        TextPaint titlePaint = makeTextPaint(9.7f * px, true, 0xFF222222);
+        TextPaint subPaint = makeTextPaint(8.0f * px, false, 0xFF5C7080);
 
-            Paint rowStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
-            rowStroke.setStyle(Paint.Style.STROKE);
-            rowStroke.setStrokeWidth(Math.max(1f, 0.9f * px));
-            rowStroke.setColor(highlightFirst ? 0xFFA6CFE3 : 0xFFD9E6EE);
-            canvas.drawRoundRect(rowRect, 10f * px, 10f * px, rowStroke);
-
-            int accent = parseColorSafe(occ.block.color);
-            Paint barP = new Paint(Paint.ANTI_ALIAS_FLAG);
-            barP.setColor(accent);
-            float barW = 3.5f * px;
-            RectF barRect = new RectF(rowRect.left + 6f * px, rowRect.top + 6f * px, rowRect.left + 6f * px + barW, rowRect.bottom - 6f * px);
-            canvas.drawRoundRect(barRect, barW * 0.5f, barW * 0.5f, barP);
-
-            float txLeft = barRect.right + 7f * px;
-            float txRight = rowRect.right - 8f * px;
-            float txW = Math.max(20f * px, txRight - txLeft);
-
-            TextPaint tPaint = makeTextPaint(10f * px, true, 0xFF222222);
-            TextPaint sPaint = makeTextPaint(8.5f * px, false, 0xFF556677);
-
-            float titleY = rowRect.centerY() - 2.2f * px;
-            float subY = rowRect.centerY() + 9.8f * px;
-
-            CharSequence fitT = TextUtils.ellipsize(safeTitle(occ.block), tPaint, txW, TextUtils.TruncateAt.END);
-            String subLine = formatOccurrenceRange(occ);
-            String room = formatRoomAndGroup(occ.block);
-            if (room != null && !room.isEmpty()) {
-                subLine = subLine + " · " + room;
+        for (int i = 0; i < maxRows; i++) {
+            float ry = listTop + i * rowH;
+            if (i > 0) {
+                canvas.drawLine(box.left, ry, box.right, ry, dividerPaint);
             }
-            CharSequence fitS = TextUtils.ellipsize(subLine, sPaint, txW, TextUtils.TruncateAt.END);
 
-            canvas.drawText(fitT, 0, fitT.length(), txLeft, titleY, tPaint);
-            canvas.drawText(fitS, 0, fitS.length(), txLeft, subY, sPaint);
+            ClassOccurrence occ = items.get(i);
+            int barColor = parseColorSafe(occ.block.color);
 
-            curY += rowH + rowGap;
+            float padX = 8f * px;
+            float barW = 3.5f * px;
+            float barTop = ry + 4.5f * px;
+            float barBottom = ry + rowH - 4.5f * px;
+            drawGlossyAccentBar(canvas, box.left + padX, barTop, barW, Math.max(8f * px, barBottom - barTop), barColor, px);
+
+            float tx = box.left + padX + barW + 6.5f * px;
+            float tw = Math.max(20f * px, box.right - padX - tx);
+
+            float titleH = titlePaint.descent() - titlePaint.ascent();
+            float subH = subPaint.descent() - subPaint.ascent();
+            float gapText = 1.5f * px;
+            float totalTextH = titleH + gapText + subH;
+            float startTextY = ry + Math.max(3f * px, (rowH - totalTextH) * 0.5f);
+
+            CharSequence fitT = TextUtils.ellipsize(safeTitle(occ.block), titlePaint, tw, TextUtils.TruncateAt.END);
+            canvas.drawText(fitT, 0, fitT.length(), tx, startTextY - titlePaint.ascent(), titlePaint);
+
+            String metaStr = showRoomWhenFits ? formatCompactTimeAndRoom(occ) : buildCompactQueueSub(occ);
+            CharSequence fitM = TextUtils.ellipsize(metaStr, subPaint, tw, TextUtils.TruncateAt.END);
+            canvas.drawText(fitM, 0, fitM.length(), tx, startTextY + titleH + gapText - subPaint.ascent(), subPaint);
         }
+
+        canvas.restore();
+        drawThinBorder(canvas, path, 0xFFC2D6E2, px);
     }
 
-    private static void drawSummaryCard(
+    private static void drawDaySummaryCard(
             Canvas canvas,
-            RectF rect,
+            RectF box,
             float radius,
             float px,
             ScheduleWidgetStore.WidgetSchedule schedule,
             ScheduleWidgetStore.WidgetVariant selectedVariant,
             ResolvedState state
     ) {
+        Path path = new Path();
+        path.addRoundRect(box, radius, radius, Path.Direction.CW);
+
         Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
-        bg.setColor(0xFFF3F8FB);
-        canvas.drawRoundRect(rect, radius, radius, bg);
+        bg.setShader(new LinearGradient(
+                0f, box.top, 0f, box.bottom,
+                0xFFFFFFFF, 0xFFF2F7FA,
+                Shader.TileMode.CLAMP
+        ));
+        canvas.drawPath(path, bg);
 
-        Paint st = new Paint(Paint.ANTI_ALIAS_FLAG);
-        st.setStyle(Paint.Style.STROKE);
-        st.setStrokeWidth(Math.max(1f, 1f * px));
-        st.setColor(0xFFCDE0EB);
-        canvas.drawRoundRect(rect, radius, radius, st);
+        canvas.save();
+        canvas.clipPath(path);
 
-        float padX = 10f * px;
-        float padY = 8f * px;
-        float innerW = Math.max(20f * px, rect.width() - padX * 2f);
+        float padX = 9.5f * px;
+        float padY = 6.5f * px;
+        float innerLeft = box.left + padX;
+        float innerW = Math.max(20f * px, box.width() - padX * 2f);
 
-        TextPaint headP = makeTextPaint(8.2f * px, true, 0xFF0077A8);
-        String headerLabel = "upcoming".equals(state.scheduleStatus) ? "INICIO DEL PERIODO" : "RESUMEN DE HOY";
-        canvas.drawText(headerLabel, rect.left + padX, rect.top + padY - headP.ascent(), headP);
+        TextPaint hdrPaint = makeTextPaint(7.4f * px, true, 0xFF0077A8);
+        TextPaint valPaint = makeTextPaint(10.0f * px, true, 0xFF222222);
+        TextPaint notePaint = makeTextPaint(8.1f * px, false, 0xFF5C7080);
 
-        String line1;
-        if ("upcoming".equals(state.scheduleStatus)) {
-            long d = Math.max(1L, state.daysUntilStart);
-            line1 = "Comienza en " + d + (d == 1 ? " día" : " días");
-        } else if (state.totalTodayCount == 0) {
-            line1 = "Hoy no tienes clases programadas";
+        String valStr;
+        if (state.totalTodayCount == 0) {
+            valStr = "Día libre hoy";
         } else if (state.remainingTodayCount == 0) {
-            line1 = "Completaste tus " + state.totalTodayCount + (state.totalTodayCount == 1 ? " clase de hoy" : " clases de hoy");
+            valStr = "Jornada de hoy completa";
         } else {
-            line1 = state.remainingTodayCount + (state.remainingTodayCount == 1 ? " clase restante hoy" : " clases restantes hoy")
-                    + " (de " + state.totalTodayCount + ")";
+            valStr = state.remainingTodayCount + (state.remainingTodayCount == 1 ? " clase pendiente hoy" : " clases pendientes hoy");
         }
 
-        TextPaint p1 = makeTextPaint(9.8f * px, true, 0xFF222222);
-        CharSequence fit1 = TextUtils.ellipsize(line1, p1, innerW, TextUtils.TruncateAt.END);
-        canvas.drawText(fit1, 0, fit1.length(), rect.left + padX, rect.centerY() + 2f * px, p1);
-
-        String sub = (selectedVariant != null && selectedVariant.name != null && !selectedVariant.name.isEmpty())
+        String varLine = selectedVariant != null && selectedVariant.name != null && !selectedVariant.name.isEmpty()
                 ? "Variante: " + selectedVariant.name
-                : (schedule.rangeLabel != null && !schedule.rangeLabel.isEmpty() ? schedule.rangeLabel : "Horario vigente");
-        TextPaint p2 = makeTextPaint(8.2f * px, false, 0xFF556677);
-        CharSequence fit2 = TextUtils.ellipsize(sub, p2, innerW, TextUtils.TruncateAt.END);
-        canvas.drawText(fit2, 0, fit2.length(), rect.left + padX, rect.bottom - padY - p2.descent(), p2);
+                : (schedule != null && schedule.rangeLabel != null ? schedule.rangeLabel : "");
+
+        float y = box.top + padY;
+        canvas.drawText("RESUMEN DE HOY", innerLeft, y - hdrPaint.ascent(), hdrPaint);
+        y += (hdrPaint.descent() - hdrPaint.ascent()) + 2.5f * px;
+
+        CharSequence fitVal = TextUtils.ellipsize(valStr, valPaint, innerW, TextUtils.TruncateAt.END);
+        canvas.drawText(fitVal, 0, fitVal.length(), innerLeft, y - valPaint.ascent(), valPaint);
+
+        if (!varLine.isEmpty()) {
+            float yNoteTop = y + (valPaint.descent() - valPaint.ascent()) + 2f * px;
+            if (yNoteTop + (notePaint.descent() - notePaint.ascent()) <= box.bottom - padY + 1f * px) {
+                CharSequence fitNote = TextUtils.ellipsize(varLine, notePaint, innerW, TextUtils.TruncateAt.END);
+                canvas.drawText(fitNote, 0, fitNote.length(), innerLeft, yNoteTop - notePaint.ascent(), notePaint);
+            }
+        }
+
+        canvas.restore();
+        drawThinBorder(canvas, path, 0xFFC2D6E2, px);
     }
 
-    private static void drawBodyEmptyState(
+    private static void drawActiveEmptyMessage(
             Canvas canvas,
-            float left,
-            float top,
-            float right,
-            float bottom,
+            RectF box,
             float px,
-            ScheduleWidgetStore.WidgetSchedule schedule,
             ResolvedState state
     ) {
-        RectF box = new RectF(left, top, right, bottom);
         Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
-        bg.setColor(0xFFF6FAFC);
-        canvas.drawRoundRect(box, 14f * px, 14f * px, bg);
+        bg.setShader(new LinearGradient(
+                0f, box.top, 0f, box.bottom,
+                0xFFFFFFFF, 0xFFF2F7FA,
+                Shader.TileMode.CLAMP
+        ));
+        canvas.drawRoundRect(box, 6f * px, 6f * px, bg);
 
-        Paint st = new Paint(Paint.ANTI_ALIAS_FLAG);
-        st.setStyle(Paint.Style.STROKE);
-        st.setStrokeWidth(Math.max(1f, 1f * px));
-        st.setColor(0xFFD5E4EE);
-        canvas.drawRoundRect(box, 14f * px, 14f * px, st);
+        Paint border = new Paint(Paint.ANTI_ALIAS_FLAG);
+        border.setStyle(Paint.Style.STROKE);
+        border.setStrokeWidth(Math.max(1f, 1f * px));
+        border.setColor(0xFFC2D6E2);
+        canvas.drawRoundRect(box, 6f * px, 6f * px, border);
 
-        String title;
-        String subtitle;
-        if ("past".equals(state.scheduleStatus)) {
-            title = "Este horario ya finalizó";
-            subtitle = schedule.rangeLabel != null && !schedule.rangeLabel.isEmpty()
-                    ? schedule.rangeLabel
-                    : "Toca Cambiar para seleccionar otro horario.";
-        } else if (!state.hasAnyBlocks) {
-            title = "Este horario aún no tiene clases";
-            subtitle = "Agrega asignaturas desde la pestaña Agenda.";
-        } else {
-            title = "¡Sin más clases pendientes!";
-            subtitle = "No quedan sesiones dentro de la vigencia actual.";
-        }
+        String title = state.hasAnyBlocks
+                ? "¡Sin más clases pendientes!"
+                : "Horario sin clases registradas";
+        String subtitle = state.hasAnyBlocks
+                ? "No quedan sesiones dentro de la vigencia actual."
+                : "Agrega bloques en la Agenda para verlos aquí.";
 
-        TextPaint tP = makeTextPaint(11.5f * px, true, 0xFF334455);
+        TextPaint tP = makeTextPaint(11.2f * px, true, 0xFF334455);
         tP.setTextAlign(Paint.Align.CENTER);
-        TextPaint sP = makeTextPaint(9.5f * px, false, 0xFF667788);
+        TextPaint sP = makeTextPaint(9.0f * px, false, 0xFF667788);
         sP.setTextAlign(Paint.Align.CENTER);
 
         float cx = box.centerX();
         float cy = box.centerY();
-        float maxW = Math.max(40f * px, box.width() - 24f * px);
+        float maxW = Math.max(40f * px, box.width() - 20f * px);
         CharSequence fitT = TextUtils.ellipsize(title, tP, maxW, TextUtils.TruncateAt.END);
         CharSequence fitS = TextUtils.ellipsize(subtitle, sP, maxW, TextUtils.TruncateAt.END);
 
-        canvas.drawText(fitT, 0, fitT.length(), cx, cy - 4f * px, tP);
+        canvas.drawText(fitT, 0, fitT.length(), cx, cy - 3f * px, tP);
         canvas.drawText(fitS, 0, fitS.length(), cx, cy + 12f * px, sP);
     }
 
-    private static void drawProgressBar(
+    // -------------------------------------------------------------------------
+    // HELPERS DE DIBUJO RETRO
+    // -------------------------------------------------------------------------
+    private static void drawThinBorder(Canvas canvas, Path path, int color, float px) {
+        Paint border = new Paint(Paint.ANTI_ALIAS_FLAG);
+        border.setStyle(Paint.Style.STROKE);
+        border.setStrokeWidth(Math.max(1f, 1f * px));
+        border.setColor(color);
+        canvas.drawPath(path, border);
+    }
+
+    private static void drawGlossyAccentBar(
+            Canvas canvas,
+            float left,
+            float top,
+            float width,
+            float height,
+            int baseColor,
+            float px
+    ) {
+        if (width <= 0f || height <= 0f) return;
+        RectF barRect = new RectF(left, top, left + width, top + height);
+        float r = Math.min(2f * px, width * 0.5f);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setShader(new LinearGradient(
+                0f, top, 0f, top + height,
+                blendColor(baseColor, 0xFFFFFFFF, 0.22f),
+                blendColor(baseColor, 0xFF000000, 0.12f),
+                Shader.TileMode.CLAMP
+        ));
+        canvas.drawRoundRect(barRect, r, r, p);
+    }
+
+    private static void drawRetroProgressBar(
             Canvas canvas,
             float left,
             float top,
@@ -1091,11 +1417,68 @@ public final class NextClassWidgetRenderer {
         }
     }
 
+    private static void drawCalendarMiniIcon(
+            Canvas canvas,
+            float x,
+            float y,
+            float size,
+            float px,
+            int color
+    ) {
+        Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeWidth(Math.max(1f, 1.0f * px));
+        stroke.setColor(color);
+        RectF r = new RectF(x, y + 1.2f * px, x + size, y + size);
+        canvas.drawRoundRect(r, 1.2f * px, 1.2f * px, stroke);
+        canvas.drawLine(x, y + 3.4f * px, x + size, y + 3.4f * px, stroke);
+        canvas.drawLine(x + size * 0.30f, y, x + size * 0.30f, y + 2.0f * px, stroke);
+        canvas.drawLine(x + size * 0.70f, y, x + size * 0.70f, y + 2.0f * px, stroke);
+    }
+
     // -------------------------------------------------------------------------
     // HELPERS DE FECHA, HORAS Y FORMATO
     // -------------------------------------------------------------------------
-    private static String scheduleStatusOf(ScheduleWidgetStore.WidgetSchedule schedule) {
-        return schedule != null && schedule.status != null ? schedule.status : "active";
+    private static List<ClassOccurrence> buildSecondaryQueue(ResolvedState state, boolean inClass) {
+        List<ClassOccurrence> queue = new ArrayList<>();
+        if (inClass && state.next != null) {
+            queue.add(state.next);
+        }
+        queue.addAll(state.later);
+        return queue;
+    }
+
+    private static String buildScheduleDisplayName(
+            ScheduleWidgetStore.WidgetSchedule schedule,
+            ScheduleWidgetStore.WidgetVariant variant
+    ) {
+        String baseName = schedule != null && schedule.name != null && !schedule.name.trim().isEmpty()
+                ? schedule.name.trim()
+                : "Horario";
+        if (variant != null && variant.name != null && !variant.name.trim().isEmpty()) {
+            return baseName + " · " + variant.name.trim();
+        }
+        return baseName;
+    }
+
+    private static String buildUpcomingScheduleTitle(ResolvedState state) {
+        if (state.nextUpcomingSchedule == null) return "";
+        return buildScheduleDisplayName(state.nextUpcomingSchedule, state.nextUpcomingVariant);
+    }
+
+    private static String buildUpcomingStartLine(ResolvedState state) {
+        if (state.nextUpcomingSchedule == null) return null;
+        long d = state.nextUpcomingDaysUntil;
+        String dayMonthEs = formatDayAndMonthEs(state.nextUpcomingSchedule.startDate);
+        String prefix;
+        if (d <= 0) {
+            prefix = "Inicia pronto";
+        } else if (d == 1) {
+            prefix = "Inicia mañana";
+        } else {
+            prefix = "Inicia en " + d + " días";
+        }
+        return dayMonthEs != null ? (prefix + " (" + dayMonthEs + ")") : prefix;
     }
 
     private static String safeTitle(ScheduleWidgetStore.WidgetBlock blk) {
@@ -1115,12 +1498,6 @@ public final class NextClassWidgetRenderer {
             int rem = Math.max(1, state.current.block.endMin - state.nowMinutes);
             return "EN CLASE · Quedan " + formatDurationShort(rem);
         }
-        if ("upcoming".equals(state.scheduleStatus)) {
-            long d = Math.max(1L, state.daysUntilStart);
-            return shortForm
-                    ? "PRÓXIMO · En " + d + "d"
-                    : "PRÓXIMO · Inicia en " + d + (d == 1 ? " día" : " días");
-        }
         if (primary.dayOffset == 0) {
             int until = Math.max(1, primary.block.startMin - state.nowMinutes);
             return "SIGUIENTE · En " + formatDurationShort(until);
@@ -1131,6 +1508,22 @@ public final class NextClassWidgetRenderer {
         int dow = (primary.date.getDayOfWeek().getValue() + 6) % 7;
         return (shortForm ? DAYS_SHORT_CAP[dow] : DAYS_LONG_CAP[dow]).toUpperCase()
                 + " · " + formatTime12h(primary.block.startMin);
+    }
+
+    private static String buildCompactMetaLine(ClassOccurrence primary, ResolvedState state) {
+        String room = formatRoomTag(primary.block.room);
+        if (state.current != null && state.next != null) {
+            String nextStr = "Sig: " + safeTitle(state.next.block) + " (" + formatShortDayTime(state.next) + ")";
+            return !room.isEmpty() ? room + " · " + nextStr : nextStr;
+        }
+        String range = formatOccurrenceRange(primary);
+        return !room.isEmpty() ? range + " · " + room : range;
+    }
+
+    private static String buildCompactQueueSub(ClassOccurrence occ) {
+        String timeStr = formatShortDayTime(occ);
+        String room = formatRoomTag(occ.block.room);
+        return !room.isEmpty() ? timeStr + " · " + room : timeStr;
     }
 
     private static String formatDurationShort(int totalMinutes) {
@@ -1198,6 +1591,18 @@ public final class NextClassWidgetRenderer {
         if (blk == null) return 0f;
         int span = Math.max(1, blk.endMin - blk.startMin);
         return Math.max(0.03f, Math.min(1f, (nowMinutes - blk.startMin) / (float) span));
+    }
+
+    private static int blendColor(int baseColor, int targetColor, float ratio) {
+        float inv = 1f - ratio;
+        int r = Math.round(Color.red(baseColor) * inv + Color.red(targetColor) * ratio);
+        int g = Math.round(Color.green(baseColor) * inv + Color.green(targetColor) * ratio);
+        int b = Math.round(Color.blue(baseColor) * inv + Color.blue(targetColor) * ratio);
+        return Color.rgb(
+                Math.max(0, Math.min(255, r)),
+                Math.max(0, Math.min(255, g)),
+                Math.max(0, Math.min(255, b))
+        );
     }
 
     private static List<ScheduleWidgetStore.WidgetBlock> getSortedBlocksForDate(
