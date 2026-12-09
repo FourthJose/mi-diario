@@ -13,6 +13,7 @@ import android.os.Bundle;
 import android.view.View;
 import android.widget.RemoteViews;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -165,8 +166,6 @@ public class NextClassWidgetProvider extends AppWidgetProvider {
 
         ScheduleWidgetStore.WidgetSnapshot snapshot = ScheduleWidgetStore.loadSnapshot(context);
         String selectedId = ScheduleWidgetStore.getSelectedScheduleId(context, appWidgetId);
-        ScheduleWidgetStore.WidgetSchedule selectedSchedule =
-                ScheduleWidgetStore.findAllowedScheduleById(snapshot, selectedId);
 
         long nextTransitionMs = 0L;
         boolean showFullChange = widthDp >= 210 && heightDp >= 118;
@@ -194,26 +193,60 @@ public class NextClassWidgetProvider extends AppWidgetProvider {
         } else {
             List<ScheduleWidgetStore.WidgetSchedule> available =
                     ScheduleWidgetStore.getAvailableSchedules(snapshot);
-            boolean hasActive = hasActiveSchedule(available);
+            List<ScheduleWidgetStore.WidgetSchedule> activeSchedules =
+                    filterActiveSchedules(available);
+            boolean canChoose = activeSchedules.size() > 1
+                    || (activeSchedules.size() == 1 && activeSchedules.get(0).hasVariants());
 
-            if (selectedSchedule != null || !hasActive) {
-                ScheduleWidgetStore.WidgetVariant selectedVariant = selectedSchedule != null
-                        ? ScheduleWidgetStore.resolveVariant(
-                                selectedSchedule,
-                                ScheduleWidgetStore.getSelectedVariantId(context, appWidgetId)
-                        )
-                        : null;
+            ScheduleWidgetStore.WidgetSchedule selectedActiveSchedule = null;
+            if (selectedId != null && !selectedId.isEmpty()) {
+                for (ScheduleWidgetStore.WidgetSchedule sch : activeSchedules) {
+                    if (selectedId.equals(sch.id)) {
+                        selectedActiveSchedule = sch;
+                        break;
+                    }
+                }
+            }
+
+            if (!canChoose) {
+                ScheduleWidgetStore.WidgetSchedule effectiveSchedule =
+                        activeSchedules.size() == 1 ? activeSchedules.get(0) : null;
                 ScheduleWidgetStore.WidgetSchedule nextUpcoming =
-                        findNextUpcomingSchedule(available, selectedSchedule);
+                        effectiveSchedule == null ? findNextUpcomingSchedule(available, null) : null;
 
                 NextClassWidgetRenderer.RenderResult result = NextClassWidgetRenderer.renderWithMeta(
                         context,
-                        selectedSchedule,
-                        selectedVariant,
+                        effectiveSchedule,
+                        null,
                         nextUpcoming,
                         snapshot.weekStartDay,
                         widthDp,
-                        heightDp
+                        heightDp,
+                        false
+                );
+                nextTransitionMs = result.nextTransitionEpochMs;
+
+                views.setViewVisibility(R.id.next_class_empty_container, View.GONE);
+                views.setViewVisibility(R.id.next_class_active_container, View.VISIBLE);
+                views.setImageViewBitmap(R.id.next_class_image, result.bitmap);
+                views.setOnClickPendingIntent(R.id.next_class_image, openAppPending);
+                views.setViewVisibility(R.id.next_class_change_btn_full, View.GONE);
+                views.setViewVisibility(R.id.next_class_change_btn_compact, View.GONE);
+            } else if (selectedActiveSchedule != null) {
+                ScheduleWidgetStore.WidgetVariant selectedVariant = ScheduleWidgetStore.resolveVariant(
+                        selectedActiveSchedule,
+                        ScheduleWidgetStore.getSelectedVariantId(context, appWidgetId)
+                );
+
+                NextClassWidgetRenderer.RenderResult result = NextClassWidgetRenderer.renderWithMeta(
+                        context,
+                        selectedActiveSchedule,
+                        selectedVariant,
+                        null,
+                        snapshot.weekStartDay,
+                        widthDp,
+                        heightDp,
+                        true
                 );
                 nextTransitionMs = result.nextTransitionEpochMs;
 
@@ -222,22 +255,19 @@ public class NextClassWidgetProvider extends AppWidgetProvider {
                 views.setImageViewBitmap(R.id.next_class_image, result.bitmap);
                 views.setOnClickPendingIntent(R.id.next_class_image, openAppPending);
 
-                if (available.isEmpty()) {
-                    views.setViewVisibility(R.id.next_class_change_btn_full, View.GONE);
-                    views.setViewVisibility(R.id.next_class_change_btn_compact, View.GONE);
-                } else {
-                    views.setViewVisibility(
-                            R.id.next_class_change_btn_full,
-                            showFullChange ? View.VISIBLE : View.GONE
-                    );
-                    views.setViewVisibility(
-                            R.id.next_class_change_btn_compact,
-                            showFullChange ? View.GONE : View.VISIBLE
-                    );
-                    views.setOnClickPendingIntent(R.id.next_class_change_btn_full, pickerPending);
-                    views.setOnClickPendingIntent(R.id.next_class_change_btn_compact, pickerPending);
-                }
+                views.setViewVisibility(
+                        R.id.next_class_change_btn_full,
+                        showFullChange ? View.VISIBLE : View.GONE
+                );
+                views.setViewVisibility(
+                        R.id.next_class_change_btn_compact,
+                        showFullChange ? View.GONE : View.VISIBLE
+                );
+                views.setOnClickPendingIntent(R.id.next_class_change_btn_full, pickerPending);
+                views.setOnClickPendingIntent(R.id.next_class_change_btn_compact, pickerPending);
             } else {
+                boolean singleWithVariants = activeSchedules.size() == 1
+                        && activeSchedules.get(0).hasVariants();
                 views.setViewVisibility(R.id.next_class_active_container, View.GONE);
                 views.setViewVisibility(R.id.next_class_empty_container, View.VISIBLE);
                 views.setViewVisibility(
@@ -247,15 +277,33 @@ public class NextClassWidgetProvider extends AppWidgetProvider {
 
                 views.setTextViewText(
                         R.id.next_class_empty_message,
-                        "Toca abajo para elegir el horario de este widget."
+                        singleWithVariants
+                                ? "Toca abajo para elegir la variante del horario en curso."
+                                : "Toca abajo para elegir el horario en curso."
                 );
-                views.setTextViewText(R.id.next_class_choose_button, "+ Elegir horario");
+                views.setTextViewText(
+                        R.id.next_class_choose_button,
+                        singleWithVariants ? "+ Elegir variante" : "+ Elegir horario"
+                );
                 views.setOnClickPendingIntent(R.id.next_class_choose_button, pickerPending);
             }
         }
 
         appWidgetManager.updateAppWidget(appWidgetId, views);
         return nextTransitionMs;
+    }
+
+    private static List<ScheduleWidgetStore.WidgetSchedule> filterActiveSchedules(
+            List<ScheduleWidgetStore.WidgetSchedule> available
+    ) {
+        List<ScheduleWidgetStore.WidgetSchedule> out = new ArrayList<>();
+        if (available == null || available.isEmpty()) return out;
+        for (ScheduleWidgetStore.WidgetSchedule sch : available) {
+            if ("active".equals(computeScheduleStatus(sch))) {
+                out.add(sch);
+            }
+        }
+        return out;
     }
 
     private static String computeScheduleStatus(ScheduleWidgetStore.WidgetSchedule sch) {
@@ -266,16 +314,6 @@ public class NextClassWidgetProvider extends AppWidgetProvider {
         if (start != null && start.isAfter(today)) return "upcoming";
         if (end != null && end.isBefore(today)) return "past";
         return "active";
-    }
-
-    private static boolean hasActiveSchedule(List<ScheduleWidgetStore.WidgetSchedule> available) {
-        if (available == null || available.isEmpty()) return false;
-        for (ScheduleWidgetStore.WidgetSchedule sch : available) {
-            if ("active".equals(computeScheduleStatus(sch))) {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static ScheduleWidgetStore.WidgetSchedule findNextUpcomingSchedule(

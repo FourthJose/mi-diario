@@ -103,6 +103,28 @@ public final class NextClassWidgetRenderer {
             int widthDp,
             int heightDp
     ) {
+        return renderWithMeta(
+                context,
+                schedule,
+                selectedVariant,
+                nextUpcomingSchedule,
+                weekStartDay,
+                widthDp,
+                heightDp,
+                true
+        );
+    }
+
+    public static RenderResult renderWithMeta(
+            Context context,
+            ScheduleWidgetStore.WidgetSchedule schedule,
+            ScheduleWidgetStore.WidgetVariant selectedVariant,
+            ScheduleWidgetStore.WidgetSchedule nextUpcomingSchedule,
+            int weekStartDay,
+            int widthDp,
+            int heightDp,
+            boolean showChangeButton
+    ) {
         ResolvedState state = resolveState(schedule, selectedVariant, nextUpcomingSchedule, weekStartDay);
 
         float density = context.getResources().getDisplayMetrics().density;
@@ -157,22 +179,22 @@ public final class NextClassWidgetRenderer {
         if (!"active".equals(state.scheduleStatus)) {
             drawOutOfPeriodLayout(
                     canvas, w, h, px, safeWidthDp, safeHeightDp,
-                    schedule, selectedVariant, state
+                    schedule, selectedVariant, state, showChangeButton
             );
         } else if (safeHeightDp < 118) {
             drawCompactStrip(
                     canvas, w, h, px, safeWidthDp, safeHeightDp,
-                    schedule, state
+                    schedule, state, showChangeButton
             );
         } else if (safeHeightDp < 188) {
             drawMediumLayout(
                     canvas, w, h, px, safeWidthDp, safeHeightDp,
-                    schedule, selectedVariant, state
+                    schedule, selectedVariant, state, showChangeButton
             );
         } else {
             drawLargeLayout(
                     canvas, w, h, px, safeWidthDp, safeHeightDp,
-                    schedule, selectedVariant, state
+                    schedule, selectedVariant, state, showChangeButton
             );
         }
 
@@ -342,7 +364,8 @@ public final class NextClassWidgetRenderer {
             int heightDp,
             ScheduleWidgetStore.WidgetSchedule schedule,
             ScheduleWidgetStore.WidgetVariant selectedVariant,
-            ResolvedState state
+            ResolvedState state,
+            boolean showChangeButton
     ) {
         String nextTitle = buildUpcomingScheduleTitle(state);
         String nextStartLine = buildUpcomingStartLine(state);
@@ -352,7 +375,7 @@ public final class NextClassWidgetRenderer {
             // Tira compacta (2x1, 3x1, 4x1) sin cabecera superior
             float padX = 12f * px;
             float padY = Math.max(6f * px, h * 0.10f);
-            float rightReserve = 28f * px;
+            float rightReserve = showChangeButton ? 28f * px : 0f;
 
             String headline = widthDp >= 210
                     ? "Actualmente no estás cumpliendo con ningún horario"
@@ -376,9 +399,10 @@ public final class NextClassWidgetRenderer {
         String headerTitle = schedule != null
                 ? buildScheduleDisplayName(schedule, "upcoming".equals(state.scheduleStatus) ? selectedVariant : null)
                 : "Mi diario · Clases";
+        float headerRightReserve = !showChangeButton ? 15f * px : (showFullChangeBtn ? 70f * px : 32f * px);
         float headerH = drawRetroHeaderText(
                 canvas, w, px, 29f * px, headerTitle,
-                showFullChangeBtn ? 70f * px : 32f * px
+                headerRightReserve
         );
 
         float padX = 12f * px;
@@ -576,10 +600,11 @@ public final class NextClassWidgetRenderer {
             int widthDp,
             int heightDp,
             ScheduleWidgetStore.WidgetSchedule schedule,
-            ResolvedState state
+            ResolvedState state,
+            boolean showChangeButton
     ) {
         if (!state.hasAnyBlocks || (state.current == null && state.next == null)) {
-            drawActiveCompactEmpty(canvas, w, h, px, schedule, state);
+            drawActiveCompactEmpty(canvas, w, h, px, schedule, state, showChangeButton);
             return;
         }
 
@@ -591,7 +616,7 @@ public final class NextClassWidgetRenderer {
             // 2x1: Tarjeta retro Twitter 2010 directa con barra glossy de acento a la izquierda
             float padX = 11f * px;
             float padY = Math.max(6f * px, h * 0.11f);
-            float rightReserve = 26f * px;
+            float rightReserve = showChangeButton ? 26f * px : 0f;
 
             int accentColor = parseColorSafe(primary.block.color);
             float barW = 4f * px;
@@ -602,7 +627,7 @@ public final class NextClassWidgetRenderer {
 
             float textLeft = barLeft + barW + 7f * px;
             float textRight = w - padX;
-            float topRight = w - rightReserve - 6f * px;
+            float topRight = showChangeButton ? (w - rightReserve - 6f * px) : textRight;
 
             TextPaint statusPaint = makeTextPaint(8.0f * px, true, inClass ? 0xFF1A7F37 : 0xFF0077A8);
             TextPaint titlePaint = makeTextPaint(heightDp >= 78 ? 11.8f * px : 10.6f * px, true, 0xFF1F2428);
@@ -666,7 +691,7 @@ public final class NextClassWidgetRenderer {
         RectF rightRect = new RectF(innerLeft + leftW + gap, innerTop, innerRight, innerBottom);
         ClassOccurrence secondary = inClass ? state.next : (!state.later.isEmpty() ? state.later.get(0) : null);
         String rightHeader = inClass ? "SIGUIENTE" : "DESPUÉS";
-        drawCompactRetroSecondaryCard(canvas, rightRect, innerR, px, rightHeader, secondary, 24f * px);
+        drawCompactRetroSecondaryCard(canvas, rightRect, innerR, px, rightHeader, secondary, showChangeButton ? 24f * px : 0f);
     }
 
     private static void drawActiveCompactEmpty(
@@ -675,10 +700,11 @@ public final class NextClassWidgetRenderer {
             float h,
             float px,
             ScheduleWidgetStore.WidgetSchedule schedule,
-            ResolvedState state
+            ResolvedState state,
+            boolean showChangeButton
     ) {
         float padX = 14f * px;
-        float textRight = w - 30f * px;
+        float textRight = showChangeButton ? (w - 30f * px) : (w - padX);
         String top = schedule != null && schedule.name != null ? schedule.name : "Horario activo";
         String msg = state.hasAnyBlocks
                 ? "¡Sin más clases pendientes!"
@@ -706,13 +732,15 @@ public final class NextClassWidgetRenderer {
             int heightDp,
             ScheduleWidgetStore.WidgetSchedule schedule,
             ScheduleWidgetStore.WidgetVariant selectedVariant,
-            ResolvedState state
+            ResolvedState state,
+            boolean showChangeButton
     ) {
         boolean showFullChangeBtn = widthDp >= 210;
         String headerTitle = buildScheduleDisplayName(schedule, selectedVariant);
+        float headerRightReserve = !showChangeButton ? 15f * px : (showFullChangeBtn ? 70f * px : 32f * px);
         float headerH = drawRetroHeaderText(
                 canvas, w, px, 29f * px, headerTitle,
-                showFullChangeBtn ? 70f * px : 32f * px
+                headerRightReserve
         );
 
         float padX = 11f * px;
@@ -772,13 +800,15 @@ public final class NextClassWidgetRenderer {
             int heightDp,
             ScheduleWidgetStore.WidgetSchedule schedule,
             ScheduleWidgetStore.WidgetVariant selectedVariant,
-            ResolvedState state
+            ResolvedState state,
+            boolean showChangeButton
     ) {
         boolean showFullChangeBtn = widthDp >= 210;
         String headerTitle = buildScheduleDisplayName(schedule, selectedVariant);
+        float headerRightReserve = !showChangeButton ? 15f * px : (showFullChangeBtn ? 70f * px : 32f * px);
         float headerH = drawRetroHeaderText(
                 canvas, w, px, 29f * px, headerTitle,
-                showFullChangeBtn ? 70f * px : 32f * px
+                headerRightReserve
         );
 
         float padX = 11f * px;

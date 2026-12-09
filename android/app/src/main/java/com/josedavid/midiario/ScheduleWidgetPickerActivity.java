@@ -12,6 +12,8 @@ import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -65,6 +67,16 @@ public class ScheduleWidgetPickerActivity extends AppCompatActivity {
         ScheduleWidgetStore.WidgetSnapshot snapshot = ScheduleWidgetStore.loadSnapshot(this);
         List<ScheduleWidgetStore.WidgetSchedule> available =
                 ScheduleWidgetStore.getAvailableSchedules(snapshot);
+        boolean isNextClass = isNextClassTarget(appWidgetId);
+        if (isNextClass) {
+            List<ScheduleWidgetStore.WidgetSchedule> activeOnly = new ArrayList<>();
+            for (ScheduleWidgetStore.WidgetSchedule sch : available) {
+                if (isActiveToday(sch)) {
+                    activeOnly.add(sch);
+                }
+            }
+            available = activeOnly;
+        }
         String currentSelected = ScheduleWidgetStore.getSelectedScheduleId(this, appWidgetId);
         String currentSelectedVariant = ScheduleWidgetStore.getSelectedVariantId(this, appWidgetId);
 
@@ -82,19 +94,30 @@ public class ScheduleWidgetPickerActivity extends AppCompatActivity {
             return;
         }
 
-        subtitleView.setText(
-                snapshot.isPrivileged()
-                        ? "Cuenta Admin / Owner · Todos los horarios disponibles"
-                        : "Modo vista · Horarios en curso y próximos"
-        );
+        if (isNextClass) {
+            boolean singleWithVariants = available.size() == 1 && available.get(0).hasVariants();
+            subtitleView.setText(
+                    singleWithVariants
+                            ? "Horario en curso · Elige una variante"
+                            : "Horarios en curso disponibles"
+            );
+        } else {
+            subtitleView.setText(
+                    snapshot.isPrivileged()
+                            ? "Cuenta Admin / Owner · Todos los horarios disponibles"
+                            : "Modo vista · Horarios en curso y próximos"
+            );
+        }
 
         if (available.isEmpty()) {
             listContainer.setVisibility(View.GONE);
             emptyState.setVisibility(View.VISIBLE);
             emptyText.setText(
-                    snapshot.isPrivileged()
-                            ? "No hay horarios creados todavía. Crea uno desde la pestaña Agenda."
-                            : "No hay ningún horario en curso ni próximo disponible en este momento."
+                    isNextClass
+                            ? "No hay ningún horario en curso en este momento."
+                            : snapshot.isPrivileged()
+                                    ? "No hay horarios creados todavía. Crea uno desde la pestaña Agenda."
+                                    : "No hay ningún horario en curso ni próximo disponible en este momento."
             );
             return;
         }
@@ -269,17 +292,36 @@ public class ScheduleWidgetPickerActivity extends AppCompatActivity {
         }
     }
 
+    private boolean isNextClassTarget(int targetId) {
+        if ("next_class".equals(widgetKind)) return true;
+        AppWidgetManager manager = AppWidgetManager.getInstance(this);
+        AppWidgetProviderInfo info = manager.getAppWidgetInfo(targetId);
+        return info != null && info.provider != null
+                && NextClassWidgetProvider.class.getName().equals(info.provider.getClassName());
+    }
+
+    private static boolean isActiveToday(ScheduleWidgetStore.WidgetSchedule sch) {
+        if (sch == null) return false;
+        LocalDate today = LocalDate.now();
+        LocalDate start = parseDateSafe(sch.startDate);
+        LocalDate end = parseDateSafe(sch.endDate);
+        if (start != null && start.isAfter(today)) return false;
+        if (end != null && end.isBefore(today)) return false;
+        return true;
+    }
+
+    private static LocalDate parseDateSafe(String iso) {
+        if (iso == null || iso.trim().length() != 10) return null;
+        try {
+            return LocalDate.parse(iso.trim());
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private void updateTargetWidget(int targetId) {
         AppWidgetManager manager = AppWidgetManager.getInstance(this);
-        boolean isNextClass = "next_class".equals(widgetKind);
-        if (!isNextClass) {
-            AppWidgetProviderInfo info = manager.getAppWidgetInfo(targetId);
-            if (info != null && info.provider != null
-                    && NextClassWidgetProvider.class.getName().equals(info.provider.getClassName())) {
-                isNextClass = true;
-            }
-        }
-        if (isNextClass) {
+        if (isNextClassTarget(targetId)) {
             NextClassWidgetProvider.updateWidget(this, manager, targetId);
         } else {
             ScheduleWidgetProvider.updateWidget(this, manager, targetId);
