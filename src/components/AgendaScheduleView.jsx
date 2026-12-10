@@ -821,7 +821,7 @@ export default function AgendaScheduleView({
           ) : (
             <div className="px-4 sm:px-5 py-4 bg-[#FAFCFD] border-t border-[#DDE9F0] flex items-center gap-2.5 text-xs sm:text-sm font-bold text-[#556677]">
               <CalendarX2 size={16} className="text-[#8899A6] shrink-0" />
-              <span>Actualmente no hay ningún horario fijo.</span>
+              <span>Actualmente no hay ningún horario en curso ni por empezar.</span>
             </div>
           )
         ) : (

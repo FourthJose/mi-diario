@@ -369,8 +369,52 @@ export function getActiveSchedulesForDate(schedules = [], isoDate = getTodayIso(
   return schedules.filter((sch) => isScheduleActiveOnDate(sch, isoDate, weekStartDay));
 }
 
+function countScheduleBlockMetrics(schedule) {
+  if (!schedule) return { totalBlocks: 0, nonVariableBlocks: 0 };
+  const resolved = resolveScheduleVariant(schedule);
+  const subjectsList = hasScheduleVariants(schedule)
+    ? resolved.subjects
+    : Array.isArray(schedule.subjects)
+    ? schedule.subjects
+    : null;
+
+  if (Array.isArray(subjectsList)) {
+    let totalBlocks = 0;
+    let nonVariableBlocks = 0;
+    for (const sub of subjectsList) {
+      if (!sub || !Array.isArray(sub.slots)) continue;
+      for (const slot of sub.slots) {
+        if (!slot) continue;
+        totalBlocks += 1;
+        const alt = slot.alternation;
+        const isVariable = Boolean(
+          alt &&
+            (alt.secondary || alt.secondaryEmpty) &&
+            (alt.mode === 'interleaved' ||
+              alt.mode === 'specific_weeks' ||
+              alt.mode === 'overlap')
+        );
+        if (!isVariable) {
+          nonVariableBlocks += 1;
+        }
+      }
+    }
+    return { totalBlocks, nonVariableBlocks };
+  }
+
+  const legacyCount = Array.isArray(schedule.blocks)
+    ? schedule.blocks.filter(Boolean).length
+    : 0;
+  return { totalBlocks: legacyCount, nonVariableBlocks: legacyCount };
+}
+
 /**
  * Ordena los horarios de periodo de finalización más antiguo (menor `endDate`) a más reciente.
+ * Si tienen la misma `endDate`, desempata en orden:
+ * 1. Duración (más largo gana)
+ * 2. Vigencia total (horas de vigencia × días de vigencia, mayor gana)
+ * 3. Cantidad de bloques (más bloques gana)
+ * 4. Bloques no variables (más bloques sin horarios variables gana)
  */
 export function sortSchedulesByEndDate(schedules = [], weekStartDay = 0) {
   if (!Array.isArray(schedules) || schedules.length <= 1) {
@@ -379,16 +423,35 @@ export function sortSchedulesByEndDate(schedules = [], weekStartDay = 0) {
   return schedules
     .map((sch, idx) => {
       const { startDate, endDate } = resolveScheduleRange(sch, weekStartDay);
+      const durationDays =
+        startDate && endDate && startDate <= endDate
+          ? daysBetweenIso(startDate, endDate) + 1
+          : 0;
+      const opCfg = getScheduleOperatingConfig(sch);
+      const opMinutes = Math.max(0, opCfg.endMin - opCfg.startMin);
+      const opDays =
+        Array.isArray(opCfg.days) && opCfg.days.length > 0 ? opCfg.days.length : 5;
+      const validityScore = opMinutes * opDays;
+      const { totalBlocks, nonVariableBlocks } = countScheduleBlockMetrics(sch);
+
       return {
         sch,
         idx,
         endKey: endDate || '9999-12-31',
-        startKey: startDate || '9999-12-31'
+        startKey: startDate || '9999-12-31',
+        durationDays,
+        validityScore,
+        totalBlocks,
+        nonVariableBlocks
       };
     })
     .sort(
       (a, b) =>
         a.endKey.localeCompare(b.endKey) ||
+        b.durationDays - a.durationDays ||
+        b.validityScore - a.validityScore ||
+        b.totalBlocks - a.totalBlocks ||
+        b.nonVariableBlocks - a.nonVariableBlocks ||
         a.startKey.localeCompare(b.startKey) ||
         String(a.sch.name || '').localeCompare(String(b.sch.name || ''), 'es') ||
         a.idx - b.idx
@@ -405,11 +468,12 @@ export function daysBetweenIso(isoA, isoB) {
   );
 }
 
-function addOneMonthIso(iso) {
+function addMonthsIso(iso, months = 1) {
   const p = parseIsoDate(iso);
   if (!p) return iso || '';
-  const targetYear = p.month === 12 ? p.year + 1 : p.year;
-  const targetMonth = p.month === 12 ? 1 : p.month + 1;
+  const totalMonths = p.year * 12 + (p.month - 1) + Number(months || 0);
+  const targetYear = Math.floor(totalMonths / 12);
+  const targetMonth = (((totalMonths % 12) + 12) % 12) + 1;
   const maxDay = getDaysInMonth(targetYear, targetMonth);
   return toIsoDate(targetYear, targetMonth, Math.min(p.day, maxDay));
 }
@@ -417,7 +481,8 @@ function addOneMonthIso(iso) {
 /**
  * Devuelve los horarios futuros cercanos a `isoDate`:
  * - Si `options.anchorFromToday` es verdadero, incluye los que inician a un mes o menos desde `isoDate`.
- * - Si es falso, toma el horario futuro más cercano e incluye los que inician a un mes o menos desde él.
+ * - Si es falso, exige que el horario futuro más cercano empiece dentro de los próximos 4 meses (o `maxMonthsAhead`)
+ *   desde `isoDate` e incluye los que inician a un mes o menos desde ese horario más cercano.
  */
 export function getUpcomingSchedulesCluster(
   schedules = [],
@@ -444,8 +509,18 @@ export function getUpcomingSchedulesCluster(
     .sort((a, b) => a.startDate.localeCompare(b.startDate) || a.endDate.localeCompare(b.endDate));
 
   if (upcoming.length === 0) return [];
+  if (!options?.anchorFromToday) {
+    const maxMonthsAhead =
+      Number.isFinite(Number(options?.maxMonthsAhead)) && Number(options.maxMonthsAhead) > 0
+        ? Number(options.maxMonthsAhead)
+        : 4;
+    const maxStartIso = addMonthsIso(isoDate, maxMonthsAhead);
+    if (upcoming[0].startDate > maxStartIso) {
+      return [];
+    }
+  }
   const anchorIso = options?.anchorFromToday ? isoDate : upcoming[0].startDate;
-  const limitIso = addOneMonthIso(anchorIso);
+  const limitIso = addMonthsIso(anchorIso, 1);
   return upcoming.filter((entry) => entry.startDate <= limitIso);
 }
 
