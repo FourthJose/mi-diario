@@ -63,7 +63,7 @@ public class ScheduleWidgetProvider extends AppWidgetProvider {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         int[] ids = manager.getAppWidgetIds(new ComponentName(context, ScheduleWidgetProvider.class));
         if (ids == null || ids.length == 0) return;
-        ScheduleWidgetStore.pruneInvalidSelections(context, ids);
+        ScheduleWidgetStore.pruneInvalidSelections(context, ids, false);
         for (int id : ids) {
             updateWidget(context, manager, id);
         }
@@ -96,69 +96,85 @@ public class ScheduleWidgetProvider extends AppWidgetProvider {
         );
 
         ScheduleWidgetStore.WidgetSnapshot snapshot = ScheduleWidgetStore.loadSnapshot(context);
-        String selectedId = ScheduleWidgetStore.getSelectedScheduleId(context, appWidgetId);
-        ScheduleWidgetStore.WidgetSchedule selectedSchedule =
-                ScheduleWidgetStore.findAllowedScheduleById(snapshot, selectedId);
 
-        if (selectedSchedule != null) {
-            String selectedVariantId = ScheduleWidgetStore.getSelectedVariantId(context, appWidgetId);
-            ScheduleWidgetStore.WidgetVariant selectedVariant =
-                    ScheduleWidgetStore.resolveVariant(selectedSchedule, selectedVariantId);
-
-            Bundle opts = appWidgetManager.getAppWidgetOptions(appWidgetId);
-            boolean isLandscape = context.getResources().getConfiguration().orientation
-                    == Configuration.ORIENTATION_LANDSCAPE;
-            int minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 220);
-            int maxW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, minW);
-            int minH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 120);
-            int maxH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, minH);
-
-            int widthDp = Math.max(180, isLandscape ? (maxW > 0 ? maxW : minW) : (minW > 0 ? minW : 220));
-            int heightDp = Math.max(110, isLandscape ? (minH > 0 ? minH : 120) : (maxH > 0 ? maxH : minH));
-
-            Bitmap bmp = ScheduleWidgetRenderer.render(
-                    context,
-                    selectedSchedule,
-                    selectedVariant,
-                    snapshot.weekStartDay,
-                    widthDp,
-                    heightDp
-            );
-
-            views.setViewVisibility(R.id.widget_empty_container, View.GONE);
-            views.setViewVisibility(R.id.widget_schedule_container, View.VISIBLE);
-            views.setImageViewBitmap(R.id.widget_schedule_image, bmp);
-            views.setOnClickPendingIntent(R.id.widget_schedule_image, openAppPending);
-            views.setOnClickPendingIntent(R.id.widget_change_button, pickerPending);
-        } else {
+        if (!snapshot.loggedIn || !snapshot.authorized) {
             views.setViewVisibility(R.id.widget_schedule_container, View.GONE);
             views.setViewVisibility(R.id.widget_empty_container, View.VISIBLE);
+            views.setViewVisibility(R.id.widget_choose_button, View.VISIBLE);
 
-            if (!snapshot.loggedIn || !snapshot.authorized) {
-                boolean isPending = "pending".equals(snapshot.authReason);
-                views.setTextViewText(
-                        R.id.widget_empty_message,
-                        isPending
-                                ? "Actualmente no tienes permitido ver el diario de Jose.\nTu solicitud está pendiente de autorización por un administrador."
-                                : "Actualmente no tienes permitido ver el diario de Jose.\nAbre la app para iniciar sesión o enviar tu solicitud de acceso."
+            boolean isPending = "pending".equals(snapshot.authReason);
+            views.setTextViewText(
+                    R.id.widget_empty_message,
+                    isPending
+                            ? "Actualmente no tienes permitido ver el diario de Jose.\nTu solicitud está pendiente de autorización por un administrador."
+                            : "Actualmente no tienes permitido ver el diario de Jose.\nAbre la app para iniciar sesión o enviar tu solicitud de acceso."
+            );
+            views.setTextViewText(
+                    R.id.widget_choose_button,
+                    isPending ? "Ver solicitud en la app" : "Solicitar acceso en la app"
+            );
+            views.setOnClickPendingIntent(R.id.widget_choose_button, openAppPending);
+            views.setOnClickPendingIntent(R.id.widget_empty_container, null);
+        } else {
+            ScheduleWidgetStore.SelectionResult selection =
+                    ScheduleWidgetStore.resolveWidgetSelection(snapshot);
+            String savedId = ScheduleWidgetStore.getSelectedScheduleId(context, appWidgetId);
+            ScheduleWidgetStore.WidgetSchedule matchedSaved =
+                    ScheduleWidgetStore.findScheduleById(selection.switchableOptions, savedId);
+            ScheduleWidgetStore.WidgetSchedule displayedSchedule =
+                    matchedSaved != null ? matchedSaved : selection.autoSelected;
+
+            if (displayedSchedule != null) {
+                String savedVariantId = matchedSaved != null
+                        ? ScheduleWidgetStore.getSelectedVariantId(context, appWidgetId)
+                        : null;
+                ScheduleWidgetStore.WidgetVariant selectedVariant =
+                        ScheduleWidgetStore.resolveVariant(displayedSchedule, savedVariantId);
+                boolean showChangeButton = displayedSchedule.hasVariants()
+                        || selection.switchableOptions.size() > 1;
+
+                Bundle opts = appWidgetManager.getAppWidgetOptions(appWidgetId);
+                boolean isLandscape = context.getResources().getConfiguration().orientation
+                        == Configuration.ORIENTATION_LANDSCAPE;
+                int minW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 220);
+                int maxW = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, minW);
+                int minH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 120);
+                int maxH = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, minH);
+
+                int widthDp = Math.max(180, isLandscape ? (maxW > 0 ? maxW : minW) : (minW > 0 ? minW : 220));
+                int heightDp = Math.max(110, isLandscape ? (minH > 0 ? minH : 120) : (maxH > 0 ? maxH : minH));
+
+                Bitmap bmp = ScheduleWidgetRenderer.render(
+                        context,
+                        displayedSchedule,
+                        selectedVariant,
+                        snapshot.weekStartDay,
+                        widthDp,
+                        heightDp,
+                        showChangeButton
                 );
-                views.setTextViewText(
-                        R.id.widget_choose_button,
-                        isPending ? "Ver solicitud en la app" : "Solicitar acceso en la app"
+
+                views.setViewVisibility(R.id.widget_empty_container, View.GONE);
+                views.setViewVisibility(R.id.widget_schedule_container, View.VISIBLE);
+                views.setViewVisibility(
+                        R.id.widget_change_button,
+                        showChangeButton ? View.VISIBLE : View.GONE
                 );
-                views.setOnClickPendingIntent(R.id.widget_choose_button, openAppPending);
+                views.setImageViewBitmap(R.id.widget_schedule_image, bmp);
+                views.setOnClickPendingIntent(R.id.widget_schedule_image, openAppPending);
+                views.setOnClickPendingIntent(
+                        R.id.widget_change_button,
+                        showChangeButton ? pickerPending : openAppPending
+                );
             } else {
-                boolean hasAvailable = !ScheduleWidgetStore.getAvailableSchedules(snapshot).isEmpty();
+                views.setViewVisibility(R.id.widget_schedule_container, View.GONE);
+                views.setViewVisibility(R.id.widget_empty_container, View.VISIBLE);
                 views.setTextViewText(
                         R.id.widget_empty_message,
-                        hasAvailable
-                                ? "Toca abajo para elegir el horario de este widget."
-                                : snapshot.isPrivileged()
-                                        ? "Aún no tienes horarios creados en la Agenda."
-                                        : "No hay horarios en curso o próximos disponibles."
+                        "No hay ningún horario en curso ni por empezar."
                 );
-                views.setTextViewText(R.id.widget_choose_button, "+ Elegir horario");
-                views.setOnClickPendingIntent(R.id.widget_choose_button, pickerPending);
+                views.setViewVisibility(R.id.widget_choose_button, View.GONE);
+                views.setOnClickPendingIntent(R.id.widget_empty_container, openAppPending);
             }
         }
 

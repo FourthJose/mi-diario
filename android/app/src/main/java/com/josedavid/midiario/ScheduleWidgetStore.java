@@ -7,7 +7,9 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -32,6 +34,7 @@ public final class ScheduleWidgetStore {
     }
 
     public static final class WidgetBlock {
+        public String slotId = "";
         public int dayOfWeek;
         public int startMin;
         public int endMin;
@@ -90,6 +93,17 @@ public final class ScheduleWidgetStore {
         public boolean isPrivileged() {
             return "owner".equals(role) || "admin".equals(role);
         }
+    }
+
+    public static final class SelectionResult {
+        /** Ganador por regla de selección automática + desempates (o null si no hay ninguno en curso ni en los próximos 4 meses). */
+        public WidgetSchedule autoSelected;
+        /** Todos los horarios en curso ordenados por criterios de desempate. */
+        public List<WidgetSchedule> activeSchedules = new ArrayList<>();
+        /** Horario próximo más cercano dentro de los próximos 4 meses (desempatado), o null si no hay ninguno. */
+        public WidgetSchedule nextUpcomingWithin4Months;
+        /** Opciones disponibles en "Cambiar" para el Widget de Horario (Caso A o Caso B). */
+        public List<WidgetSchedule> switchableOptions = new ArrayList<>();
     }
 
     private static SharedPreferences getPrefs(Context context) {
@@ -166,6 +180,7 @@ public final class ScheduleWidgetStore {
 
     private static WidgetBlock parseWidgetBlock(JSONObject bObj) {
         WidgetBlock blk = new WidgetBlock();
+        blk.slotId = bObj.optString("slotId", "").trim();
         blk.dayOfWeek = Math.max(0, Math.min(6, bObj.optInt("dayOfWeek", 0)));
         blk.startMin = Math.max(0, Math.min(1410, bObj.optInt("startMin", 480)));
         blk.endMin = Math.max(blk.startMin + 15, Math.min(1440, bObj.optInt("endMin", blk.startMin + 60)));
@@ -343,99 +358,234 @@ public final class ScheduleWidgetStore {
         }
     }
 
+    private static long computeDurationDays(WidgetSchedule sch) {
+        if (sch == null) return 0L;
+        LocalDate start = parseDateSafe(sch.startDate);
+        LocalDate end = parseDateSafe(sch.endDate);
+        if (start != null && end != null && !start.isAfter(end)) {
+            return ChronoUnit.DAYS.between(start, end) + 1L;
+        }
+        return 0L;
+    }
+
+    private static long computeTotalValidityScore(WidgetSchedule sch) {
+        if (sch == null) return 0L;
+        int opMinutes = Math.max(0, sch.operatingEndMin - sch.operatingStartMin);
+        int opDays = (sch.operatingDays != null && !sch.operatingDays.isEmpty())
+                ? sch.operatingDays.size()
+                : 5;
+        return (long) opMinutes * (long) opDays;
+    }
+
+    private static List<WidgetBlock> getPrimaryBlocksForTieBreak(WidgetSchedule sch) {
+        if (sch == null) return Collections.emptyList();
+        if (sch.hasVariants()) {
+            WidgetVariant defVar = resolveVariant(sch, null);
+            if (defVar != null && defVar.blocks != null) {
+                return defVar.blocks;
+            }
+        }
+        return sch.blocks != null ? sch.blocks : Collections.emptyList();
+    }
+
+    private static int countTotalBlocks(WidgetSchedule sch) {
+        List<WidgetBlock> blocks = getPrimaryBlocksForTieBreak(sch);
+        Set<String> seenSlotIds = new HashSet<>();
+        int count = 0;
+        WidgetBlock prev = null;
+        for (WidgetBlock blk : blocks) {
+            if (blk == null) continue;
+            boolean isVariable = blk.altMode != null && !blk.altMode.trim().isEmpty();
+            if (isVariable && blk.slotId != null && !blk.slotId.isEmpty()) {
+                if (seenSlotIds.add(blk.slotId)) {
+                    count++;
+                }
+            } else if (isVariable
+                    && "B".equals(blk.altSide)
+                    && prev != null
+                    && "A".equals(prev.altSide)
+                    && String.valueOf(blk.altMode).equals(prev.altMode)
+                    && String.valueOf(blk.title).equals(prev.title)) {
+                // Compatibilidad con caché previa sin slotId: no contar doble el par A/B
+            } else {
+                count++;
+            }
+            prev = blk;
+        }
+        return count;
+    }
+
+    private static int countNonVariableBlocks(WidgetSchedule sch) {
+        List<WidgetBlock> blocks = getPrimaryBlocksForTieBreak(sch);
+        int count = 0;
+        for (WidgetBlock blk : blocks) {
+            if (blk != null && (blk.altMode == null || blk.altMode.trim().isEmpty())) {
+                count++;
+            }
+        }
+        return count;
+    }
+
     /**
-     * Devuelve los horarios autorizados para el widget según el rol y la fecha actual:
-     * - Owner / Admin: todos los horarios.
-     * - Usuario normal: únicamente los horarios visibles en el Modo Vista actual.
+     * Criterios de desempate en orden estricto:
+     * 1. Duración (más largo gana)
+     * 2. Vigencia total (horas de vigencia * días de vigencia, mayor gana)
+     * 3. Cantidad de bloques (más bloques gana)
+     * 4. Bloques no variables (más bloques sin horarios variables gana)
      */
-    public static List<WidgetSchedule> getAvailableSchedules(WidgetSnapshot snapshot) {
+    public static int compareByTieBreakers(WidgetSchedule a, WidgetSchedule b) {
+        if (a == b) return 0;
+        if (a == null) return 1;
+        if (b == null) return -1;
+
+        int cmp = Long.compare(computeDurationDays(b), computeDurationDays(a));
+        if (cmp != 0) return cmp;
+
+        cmp = Long.compare(computeTotalValidityScore(b), computeTotalValidityScore(a));
+        if (cmp != 0) return cmp;
+
+        cmp = Integer.compare(countTotalBlocks(b), countTotalBlocks(a));
+        if (cmp != 0) return cmp;
+
+        cmp = Integer.compare(countNonVariableBlocks(b), countNonVariableBlocks(a));
+        if (cmp != 0) return cmp;
+
+        cmp = String.valueOf(a.name).compareToIgnoreCase(String.valueOf(b.name));
+        if (cmp != 0) return cmp;
+
+        return String.valueOf(a.id).compareTo(String.valueOf(b.id));
+    }
+
+    public static SelectionResult resolveWidgetSelection(WidgetSnapshot snapshot) {
+        return resolveWidgetSelection(snapshot, LocalDate.now());
+    }
+
+    public static SelectionResult resolveWidgetSelection(WidgetSnapshot snapshot, LocalDate today) {
+        SelectionResult result = new SelectionResult();
         if (snapshot == null || !snapshot.loggedIn || !snapshot.authorized || snapshot.schedules.isEmpty()) {
-            return Collections.emptyList();
+            return result;
         }
 
-        LocalDate today = LocalDate.now();
+        LocalDate refToday = today != null ? today : LocalDate.now();
         List<WidgetSchedule> active = new ArrayList<>();
         List<WidgetSchedule> upcoming = new ArrayList<>();
-        List<WidgetSchedule> allUpdated = new ArrayList<>();
 
         for (WidgetSchedule sch : snapshot.schedules) {
+            if (sch == null) continue;
             LocalDate start = parseDateSafe(sch.startDate);
             LocalDate end = parseDateSafe(sch.endDate);
             if (start != null && end != null && !start.isAfter(end)) {
-                if (!today.isBefore(start) && !today.isAfter(end)) {
+                if (!refToday.isBefore(start) && !refToday.isAfter(end)) {
                     sch.status = "active";
                     sch.daysUntilStart = 0;
                     active.add(sch);
-                } else if (start.isAfter(today)) {
+                } else if (start.isAfter(refToday)) {
                     sch.status = "upcoming";
-                    sch.daysUntilStart = ChronoUnit.DAYS.between(today, start);
+                    sch.daysUntilStart = ChronoUnit.DAYS.between(refToday, start);
                     upcoming.add(sch);
                 } else {
                     sch.status = "past";
                     sch.daysUntilStart = 0;
                 }
+            } else {
+                sch.status = "past";
+                sch.daysUntilStart = 0;
             }
-            allUpdated.add(sch);
         }
 
-        Comparator<WidgetSchedule> byEndAsc = (a, b) -> {
-            String ea = a.endDate != null && !a.endDate.isEmpty() ? a.endDate : "9999-12-31";
-            String eb = b.endDate != null && !b.endDate.isEmpty() ? b.endDate : "9999-12-31";
-            int cmp = ea.compareTo(eb);
-            if (cmp != 0) return cmp;
-            String sa = a.startDate != null && !a.startDate.isEmpty() ? a.startDate : "9999-12-31";
-            String sb = b.startDate != null && !b.startDate.isEmpty() ? b.startDate : "9999-12-31";
-            cmp = sa.compareTo(sb);
-            if (cmp != 0) return cmp;
-            return String.valueOf(a.name).compareToIgnoreCase(String.valueOf(b.name));
-        };
+        Collections.sort(active, ScheduleWidgetStore::compareByTieBreakers);
+        Collections.sort(upcoming, (a, b) -> {
+            LocalDate sa = parseDateSafe(a.startDate);
+            LocalDate sb = parseDateSafe(b.startDate);
+            int cmp;
+            if (sa == null && sb == null) cmp = 0;
+            else if (sa == null) cmp = 1;
+            else if (sb == null) cmp = -1;
+            else cmp = sa.compareTo(sb);
+            return cmp != 0 ? cmp : compareByTieBreakers(a, b);
+        });
 
-        if (snapshot.isPrivileged()) {
-            Collections.sort(allUpdated, byEndAsc);
-            return allUpdated;
+        result.activeSchedules.addAll(active);
+
+        LocalDate fourMonthLimit = refToday.plusMonths(4);
+        WidgetSchedule closestWithin4Months = null;
+        for (WidgetSchedule u : upcoming) {
+            LocalDate uStart = parseDateSafe(u.startDate);
+            if (uStart != null && !uStart.isAfter(fourMonthLimit)) {
+                closestWithin4Months = u;
+                break;
+            }
         }
+        result.nextUpcomingWithin4Months = closestWithin4Months;
 
-        List<WidgetSchedule> viewList = new ArrayList<>(active);
-        if (!upcoming.isEmpty()) {
-            Collections.sort(upcoming, (a, b) -> {
-                int cmp = String.valueOf(a.startDate).compareTo(String.valueOf(b.startDate));
-                return cmp != 0 ? cmp : byEndAsc.compare(a, b);
-            });
-            LocalDate anchor = !active.isEmpty()
-                    ? today
-                    : parseDateSafe(upcoming.get(0).startDate);
-            if (anchor != null) {
-                LocalDate limit = anchor.plusMonths(1);
+        if (!active.isEmpty()) {
+            result.autoSelected = active.get(0);
+            result.switchableOptions.addAll(active);
+            LocalDate oneMonthFromToday = refToday.plusMonths(1);
+            for (WidgetSchedule u : upcoming) {
+                LocalDate uStart = parseDateSafe(u.startDate);
+                if (uStart != null && !uStart.isAfter(oneMonthFromToday)) {
+                    result.switchableOptions.add(u);
+                }
+            }
+        } else if (closestWithin4Months != null) {
+            result.autoSelected = closestWithin4Months;
+            LocalDate closestStart = parseDateSafe(closestWithin4Months.startDate);
+            if (closestStart != null) {
+                LocalDate oneMonthFromClosest = closestStart.plusMonths(1);
                 for (WidgetSchedule u : upcoming) {
                     LocalDate uStart = parseDateSafe(u.startDate);
-                    if (uStart != null && !uStart.isAfter(limit)) {
-                        viewList.add(u);
+                    if (uStart != null && !uStart.isBefore(closestStart) && !uStart.isAfter(oneMonthFromClosest)) {
+                        result.switchableOptions.add(u);
                     }
                 }
             }
         }
 
-        Collections.sort(viewList, byEndAsc);
-        return viewList;
+        return result;
+    }
+
+    /**
+     * Devuelve las opciones válidas del Widget de Horario según las reglas de selección vigentes.
+     */
+    public static List<WidgetSchedule> getAvailableSchedules(WidgetSnapshot snapshot) {
+        return resolveWidgetSelection(snapshot).switchableOptions;
+    }
+
+    public static WidgetSchedule findScheduleById(
+            List<WidgetSchedule> schedules,
+            String scheduleId
+    ) {
+        if (schedules == null || scheduleId == null || scheduleId.isEmpty()) return null;
+        for (WidgetSchedule sch : schedules) {
+            if (sch != null && scheduleId.equals(sch.id)) return sch;
+        }
+        return null;
     }
 
     public static WidgetSchedule findAllowedScheduleById(
             WidgetSnapshot snapshot,
             String scheduleId
     ) {
-        if (scheduleId == null || scheduleId.isEmpty()) return null;
-        for (WidgetSchedule sch : getAvailableSchedules(snapshot)) {
-            if (scheduleId.equals(sch.id)) return sch;
-        }
-        return null;
+        return findScheduleById(getAvailableSchedules(snapshot), scheduleId);
     }
 
     public static void pruneInvalidSelections(Context context, int[] appWidgetIds) {
+        pruneInvalidSelections(context, appWidgetIds, false);
+    }
+
+    public static void pruneInvalidSelections(
+            Context context,
+            int[] appWidgetIds,
+            boolean isNextClass
+    ) {
         if (context == null || appWidgetIds == null) return;
         WidgetSnapshot snapshot = loadSnapshot(context);
+        SelectionResult selection = resolveWidgetSelection(snapshot);
+        List<WidgetSchedule> validList = isNextClass ? selection.activeSchedules : selection.switchableOptions;
         for (int id : appWidgetIds) {
             String sel = getSelectedScheduleId(context, id);
-            WidgetSchedule found = sel != null ? findAllowedScheduleById(snapshot, sel) : null;
+            WidgetSchedule found = sel != null ? findScheduleById(validList, sel) : null;
             if (sel != null && found == null) {
                 setSelectedScheduleId(context, id, null);
                 setSelectedVariantId(context, id, null);

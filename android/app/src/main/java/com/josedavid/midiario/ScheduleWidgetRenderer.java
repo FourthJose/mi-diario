@@ -51,6 +51,18 @@ public final class ScheduleWidgetRenderer {
             int widthDp,
             int heightDp
     ) {
+        return render(context, schedule, selectedVariant, weekStartDay, widthDp, heightDp, true);
+    }
+
+    public static Bitmap render(
+            Context context,
+            ScheduleWidgetStore.WidgetSchedule schedule,
+            ScheduleWidgetStore.WidgetVariant selectedVariant,
+            int weekStartDay,
+            int widthDp,
+            int heightDp,
+            boolean showChangeButton
+    ) {
         float density = context.getResources().getDisplayMetrics().density;
         int safeWidthDp = Math.max(180, widthDp);
         int rawHeightDp = Math.max(110, heightDp);
@@ -103,7 +115,7 @@ public final class ScheduleWidgetRenderer {
         canvas.drawLine(0f, headerH, w, headerH, linePaint);
 
         // Espacio reservado a la derecha para el botón nativo "Cambiar" (18dp alto, 14dp margen)
-        float rightReserved = 70f * pxPerDp;
+        float rightReserved = showChangeButton ? 70f * pxPerDp : 16f * pxPerDp;
         float leftPad = 16f * pxPerDp;
 
         TextPaint titlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);

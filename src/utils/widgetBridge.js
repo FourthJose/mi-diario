@@ -4,11 +4,9 @@ import {
   expandScheduleBlocks,
   formatBlockSubtitle,
   formatScheduleRangeLabel,
-  getActiveSchedulesForDate,
   getScheduleFreePeriods,
   getScheduleOperatingConfig,
   getTodayIso,
-  getUpcomingSchedulesCluster,
   hasScheduleVariants,
   resolveScheduleRange,
   resolveScheduleVariant,
@@ -40,24 +38,16 @@ export function buildWidgetSchedulesPayload({
   const isPrivileged = role === 'owner' || role === 'admin';
 
   const sortedSchedules = sortSchedulesByEndDate(schedules, weekStartDay);
-  const activeToday = getActiveSchedulesForDate(sortedSchedules, todayIso, weekStartDay);
-  const hasActiveToday = activeToday.length > 0;
-  const upcomingCluster = getUpcomingSchedulesCluster(
-    sortedSchedules,
-    todayIso,
-    weekStartDay,
-    { anchorFromToday: hasActiveToday }
-  );
+  const nonPastSchedules = sortedSchedules.filter((sch) => {
+    const { startDate, endDate } = resolveScheduleRange(sch, weekStartDay);
+    return Boolean(startDate && endDate && startDate <= endDate && endDate >= todayIso);
+  });
 
-  const viewSchedules = sortSchedulesByEndDate(
-    [...activeToday, ...upcomingCluster.map((entry) => entry.schedule)],
-    weekStartDay
-  );
-
-  const allowedSchedules = isPrivileged ? sortedSchedules : viewSchedules;
+  const allowedSchedules = isPrivileged ? sortedSchedules : nonPastSchedules;
 
   const serializeBlocks = (sch, variantId = null) =>
     expandScheduleBlocks(sch, { variantId, includeAllAlternating: true }).map((blk) => ({
+      slotId: String(blk.slotId || ''),
       dayOfWeek: blk.dayOfWeek,
       startMin: blk.startMin,
       endMin: blk.endMin,

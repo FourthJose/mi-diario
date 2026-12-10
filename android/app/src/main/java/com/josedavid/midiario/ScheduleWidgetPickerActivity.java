@@ -12,8 +12,6 @@ import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
-import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -65,20 +63,25 @@ public class ScheduleWidgetPickerActivity extends AppCompatActivity {
         });
 
         ScheduleWidgetStore.WidgetSnapshot snapshot = ScheduleWidgetStore.loadSnapshot(this);
-        List<ScheduleWidgetStore.WidgetSchedule> available =
-                ScheduleWidgetStore.getAvailableSchedules(snapshot);
+        ScheduleWidgetStore.SelectionResult selection =
+                ScheduleWidgetStore.resolveWidgetSelection(snapshot);
         boolean isNextClass = isNextClassTarget(appWidgetId);
-        if (isNextClass) {
-            List<ScheduleWidgetStore.WidgetSchedule> activeOnly = new ArrayList<>();
-            for (ScheduleWidgetStore.WidgetSchedule sch : available) {
-                if (isActiveToday(sch)) {
-                    activeOnly.add(sch);
-                }
-            }
-            available = activeOnly;
-        }
-        String currentSelected = ScheduleWidgetStore.getSelectedScheduleId(this, appWidgetId);
-        String currentSelectedVariant = ScheduleWidgetStore.getSelectedVariantId(this, appWidgetId);
+        List<ScheduleWidgetStore.WidgetSchedule> available =
+                isNextClass ? selection.activeSchedules : selection.switchableOptions;
+
+        String savedSelected = ScheduleWidgetStore.getSelectedScheduleId(this, appWidgetId);
+        ScheduleWidgetStore.WidgetSchedule matchedSaved =
+                ScheduleWidgetStore.findScheduleById(available, savedSelected);
+        ScheduleWidgetStore.WidgetSchedule effectiveSelected =
+                matchedSaved != null
+                        ? matchedSaved
+                        : (selection.autoSelected != null
+                                ? ScheduleWidgetStore.findScheduleById(available, selection.autoSelected.id)
+                                : null);
+        String currentSelected = effectiveSelected != null ? effectiveSelected.id : null;
+        String currentSelectedVariant = matchedSaved != null
+                ? ScheduleWidgetStore.getSelectedVariantId(this, appWidgetId)
+                : null;
 
         if (!snapshot.loggedIn || !snapshot.authorized) {
             boolean isPending = "pending".equals(snapshot.authReason);
@@ -102,10 +105,13 @@ public class ScheduleWidgetPickerActivity extends AppCompatActivity {
                             : "Horarios en curso disponibles"
             );
         } else {
+            boolean singleWithVariants = available.size() == 1 && available.get(0).hasVariants();
             subtitleView.setText(
-                    snapshot.isPrivileged()
-                            ? "Cuenta Admin / Owner · Todos los horarios disponibles"
-                            : "Modo vista · Horarios en curso y próximos"
+                    singleWithVariants
+                            ? "Elige una variante"
+                            : !selection.activeSchedules.isEmpty()
+                                    ? "Horarios en curso y próximos"
+                                    : "Horarios próximos disponibles"
             );
         }
 
@@ -115,9 +121,7 @@ public class ScheduleWidgetPickerActivity extends AppCompatActivity {
             emptyText.setText(
                     isNextClass
                             ? "No hay ningún horario en curso en este momento."
-                            : snapshot.isPrivileged()
-                                    ? "No hay horarios creados todavía. Crea uno desde la pestaña Agenda."
-                                    : "No hay ningún horario en curso ni próximo disponible en este momento."
+                            : "No hay ningún horario en curso ni por empezar."
             );
             return;
         }
@@ -298,25 +302,6 @@ public class ScheduleWidgetPickerActivity extends AppCompatActivity {
         AppWidgetProviderInfo info = manager.getAppWidgetInfo(targetId);
         return info != null && info.provider != null
                 && NextClassWidgetProvider.class.getName().equals(info.provider.getClassName());
-    }
-
-    private static boolean isActiveToday(ScheduleWidgetStore.WidgetSchedule sch) {
-        if (sch == null) return false;
-        LocalDate today = LocalDate.now();
-        LocalDate start = parseDateSafe(sch.startDate);
-        LocalDate end = parseDateSafe(sch.endDate);
-        if (start != null && start.isAfter(today)) return false;
-        if (end != null && end.isBefore(today)) return false;
-        return true;
-    }
-
-    private static LocalDate parseDateSafe(String iso) {
-        if (iso == null || iso.trim().length() != 10) return null;
-        try {
-            return LocalDate.parse(iso.trim());
-        } catch (Exception e) {
-            return null;
-        }
     }
 
     private void updateTargetWidget(int targetId) {
