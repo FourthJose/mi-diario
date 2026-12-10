@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Calendar,
@@ -66,6 +66,7 @@ export default function ThoughtsView({
   const [draftHtml, setDraftHtml] = useState(savedHtml);
   const [saveState, setSaveState] = useState('idle'); // 'idle' | 'dirty' | 'saving' | 'saved'
   const [entriesOpen, setEntriesOpen] = useState(false);
+  const [entriesPopoverStyle, setEntriesPopoverStyle] = useState(null);
 
   const dirtyRef = useRef(false);
   const lastLoadedKeyRef = useRef('');
@@ -133,7 +134,7 @@ export default function ThoughtsView({
     };
   }, []);
 
-  // Cerrar el menú de entradas al hacer clic fuera
+  // Cerrar el menú de entradas al hacer clic/tap fuera
   useEffect(() => {
     if (!entriesOpen) return;
     const onPointerDown = (e) => {
@@ -141,8 +142,35 @@ export default function ThoughtsView({
         setEntriesOpen(false);
       }
     };
-    document.addEventListener('mousedown', onPointerDown);
-    return () => document.removeEventListener('mousedown', onPointerDown);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [entriesOpen]);
+
+  useLayoutEffect(() => {
+    if (!entriesOpen) {
+      setEntriesPopoverStyle(null);
+      return;
+    }
+    const updatePosition = () => {
+      const el = entriesDropdownRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      const viewportW = window.innerWidth || 360;
+      const margin = 12;
+      const popoverW = Math.min(320, Math.max(200, viewportW - margin * 2));
+
+      if (rect.right - popoverW >= margin) {
+        setEntriesPopoverStyle({ width: `${popoverW}px`, right: '0px', left: 'auto' });
+      } else if (rect.left + popoverW <= viewportW - margin) {
+        setEntriesPopoverStyle({ width: `${popoverW}px`, left: '0px', right: 'auto' });
+      } else {
+        const clampedLeft = Math.round(margin - rect.left);
+        setEntriesPopoverStyle({ width: `${popoverW}px`, left: `${clampedLeft}px`, right: 'auto' });
+      }
+    };
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    return () => window.removeEventListener('resize', updatePosition);
   }, [entriesOpen]);
 
   // Atajo Ctrl+S / Cmd+S para guardar con confirmación visual
@@ -312,7 +340,10 @@ export default function ThoughtsView({
             </button>
 
             {entriesOpen && (
-              <div className="absolute right-0 mt-1.5 w-72 sm:w-80 rounded-[5px] border border-[#9BB7C7] bg-white shadow-[0_8px_24px_rgba(0,0,0,0.18)] z-30 overflow-hidden">
+              <div
+                style={entriesPopoverStyle || undefined}
+                className="absolute left-0 sm:left-auto sm:right-0 mt-1.5 w-72 sm:w-80 max-w-[calc(100vw-24px)] rounded-[5px] border border-[#9BB7C7] bg-white shadow-[0_8px_24px_rgba(0,0,0,0.18)] z-30 overflow-hidden"
+              >
                 <div className="tw-subbar px-3 py-2 border-b border-[#C6D9E3] flex items-center justify-between">
                   <span className="text-[11px] font-bold text-[#334455] uppercase tracking-wider">
                     Entradas guardadas
@@ -327,9 +358,11 @@ export default function ThoughtsView({
                     Todavía no hay entradas escritas en ningún día.
                   </div>
                 ) : (
-                  <div className="max-h-72 overflow-y-auto divide-y divide-[#EDF3F6]">
+                  <div className="max-h-[min(17rem,50vh)] overflow-y-auto overscroll-contain divide-y divide-[#EDF3F6]">
                     {dailyThoughts.map((entry) => {
-                      const snippet = stripHtmlToText(entry.content);
+                      const rawSnippet = stripHtmlToText(entry.content).replace(/\s+/g, ' ').trim();
+                      const snippet =
+                        rawSnippet.length > 120 ? `${rawSnippet.slice(0, 120)}…` : rawSnippet;
                       const isSelected = entry.date === activeDate;
                       return (
                         <button
