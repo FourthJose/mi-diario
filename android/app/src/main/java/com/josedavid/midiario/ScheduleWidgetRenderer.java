@@ -464,6 +464,7 @@ public final class ScheduleWidgetRenderer {
 
                 boolean isVariable = entry.block.altMode != null && !entry.block.altMode.isEmpty();
                 boolean isUncertain = "overlap".equals(entry.block.altMode);
+                boolean isSpecificWeeks = "specific_weeks".equals(entry.block.altMode);
 
                 TextPaint blkTitlePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
                 blkTitlePaint.setColor(textColor);
@@ -473,22 +474,35 @@ public final class ScheduleWidgetRenderer {
                 float textBaseline = by + 2.5f * pxPerDp - blkTitlePaint.ascent();
                 float titleMaxW = innerW;
                 if (isVariable && bw >= 26f * pxPerDp) {
-                    String symStr = isUncertain ? "?" : "⇄";
-                    TextPaint symPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-                    symPaint.setColor(textColor);
-                    symPaint.setAlpha(205);
-                    symPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-                    symPaint.setTextSize(
-                            isUncertain
-                                    ? (bh < 18f * pxPerDp ? 10.4f : 12.0f) * pxPerDp
-                                    : (bh < 18f * pxPerDp ? 7.8f : 8.8f) * pxPerDp
-                    );
-                    symPaint.setTextAlign(Paint.Align.RIGHT);
-                    float symW = symPaint.measureText(symStr);
-                    titleMaxW = Math.max(4f * pxPerDp, innerW - symW - 2.5f * pxPerDp);
                     float titleCenterY = textBaseline + (blkTitlePaint.ascent() + blkTitlePaint.descent()) * 0.5f;
-                    float symBaseline = titleCenterY - (symPaint.ascent() + symPaint.descent()) * 0.5f;
-                    canvas.drawText(symStr, bx + bw - innerPad, symBaseline, symPaint);
+                    if (isSpecificWeeks) {
+                        float iconSize = (bh < 18f * pxPerDp ? 7.4f : 8.4f) * pxPerDp;
+                        titleMaxW = Math.max(4f * pxPerDp, innerW - iconSize - 2.5f * pxPerDp);
+                        drawSpecificWeeksIcon(
+                                canvas,
+                                bx + bw - innerPad - iconSize,
+                                titleCenterY - iconSize * 0.5f,
+                                iconSize,
+                                pxPerDp,
+                                textColor
+                        );
+                    } else {
+                        String symStr = isUncertain ? "?" : "⇄";
+                        TextPaint symPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+                        symPaint.setColor(textColor);
+                        symPaint.setAlpha(205);
+                        symPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+                        symPaint.setTextSize(
+                                isUncertain
+                                        ? (bh < 18f * pxPerDp ? 10.4f : 12.0f) * pxPerDp
+                                        : (bh < 18f * pxPerDp ? 7.8f : 8.8f) * pxPerDp
+                        );
+                        symPaint.setTextAlign(Paint.Align.RIGHT);
+                        float symW = symPaint.measureText(symStr);
+                        titleMaxW = Math.max(4f * pxPerDp, innerW - symW - 2.5f * pxPerDp);
+                        float symBaseline = titleCenterY - (symPaint.ascent() + symPaint.descent()) * 0.5f;
+                        canvas.drawText(symStr, bx + bw - innerPad, symBaseline, symPaint);
+                    }
                 }
 
                 CharSequence fitTitle = TextUtils.ellipsize(
@@ -551,6 +565,43 @@ public final class ScheduleWidgetRenderer {
         borderPaint.setStrokeWidth(Math.max(1.2f, 1.5f * pxPerDp));
         borderPaint.setColor(0xFF96BDD4);
         canvas.drawPath(cardPath, borderPaint);
+    }
+
+    private static void drawSpecificWeeksIcon(
+            Canvas canvas,
+            float left,
+            float top,
+            float size,
+            float pxPerDp,
+            int color
+    ) {
+        Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        stroke.setStyle(Paint.Style.STROKE);
+        stroke.setStrokeCap(Paint.Cap.ROUND);
+        stroke.setStrokeJoin(Paint.Join.ROUND);
+        stroke.setStrokeWidth(Math.max(0.85f, 0.9f * pxPerDp));
+        stroke.setColor(color);
+        stroke.setAlpha(205);
+
+        RectF body = new RectF(left, top + size * 0.16f, left + size, top + size);
+        canvas.drawRoundRect(body, 1.3f * pxPerDp, 1.3f * pxPerDp, stroke);
+        canvas.drawLine(left, top + size * 0.42f, left + size, top + size * 0.42f, stroke);
+        canvas.drawLine(left + size * 0.30f, top, left + size * 0.30f, top + size * 0.24f, stroke);
+        canvas.drawLine(left + size * 0.70f, top, left + size * 0.70f, top + size * 0.24f, stroke);
+        canvas.drawLine(
+                left + size * 0.22f,
+                top + size * 0.64f,
+                left + size * 0.62f,
+                top + size * 0.64f,
+                stroke
+        );
+        canvas.drawLine(
+                left + size * 0.40f,
+                top + size * 0.82f,
+                left + size * 0.78f,
+                top + size * 0.82f,
+                stroke
+        );
     }
 
     private static String formatCompactHour(int minutes) {

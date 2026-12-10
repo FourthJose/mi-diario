@@ -54,8 +54,8 @@ async function resolveOwnerUid() {
 }
 
 /**
- * Escapa de forma segura los caracteres especiales de LaTeX (\ & % $ # _ { } ~ ^)
- * y normaliza caracteres Unicode problemáticos para XeTeX.
+ * Escapa de forma segura los caracteres especiales de LaTeX (\ & % $ # _ { } ~ ^ " ' `)
+ * preservando las comillas literales y normalizando caracteres Unicode problemáticos para XeTeX.
  */
 export function escapeLatex(raw) {
   if (raw === null || raw === undefined) return '';
@@ -75,10 +75,13 @@ export function escapeLatex(raw) {
     '{': '\\{',
     '}': '\\}',
     '~': '\\textasciitilde{}',
-    '^': '\\textasciicircum{}'
+    '^': '\\textasciicircum{}',
+    '"': '\\textquotedbl{}',
+    "'": '\\textquotesingle{}',
+    '`': '\\textasciigrave{}'
   };
 
-  return text.replace(/[\\&%$#_{}~^]/g, (ch) => replacements[ch] || ch);
+  return text.replace(/[\\&%$#_{}~^"'`]/g, (ch) => replacements[ch] || ch);
 }
 
 const NAMED_HTML_ENTITIES = {
