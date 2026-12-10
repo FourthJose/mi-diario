@@ -23,7 +23,7 @@ import java.io.FileOutputStream;
 import java.io.OutputStream;
 
 @CapacitorPlugin(
-    name = "ScheduleExport",
+    name = "MediaExport",
     permissions = {
         @Permission(
             alias = "storage",
@@ -31,7 +31,7 @@ import java.io.OutputStream;
         )
     }
 )
-public class ScheduleExportPlugin extends Plugin {
+public class MediaExportPlugin extends Plugin {
 
     @PluginMethod
     public void savePng(PluginCall call) {
@@ -51,6 +51,24 @@ public class ScheduleExportPlugin extends Plugin {
         writePngToGallery(call);
     }
 
+    @PluginMethod
+    public void savePdf(PluginCall call) {
+        String rawBase64 = call.getString("base64", "");
+        if (rawBase64 == null || rawBase64.trim().isEmpty()) {
+            call.reject("Faltan los datos del archivo PDF.");
+            return;
+        }
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            if (getPermissionState("storage") != PermissionState.GRANTED) {
+                requestPermissionForAlias("storage", call, "storagePdfPermsCallback");
+                return;
+            }
+        }
+
+        writePdfToDownloads(call);
+    }
+
     @PermissionCallback
     private void storagePermsCallback(PluginCall call) {
         if (getPermissionState("storage") == PermissionState.GRANTED) {
@@ -60,9 +78,53 @@ public class ScheduleExportPlugin extends Plugin {
         }
     }
 
+    @PermissionCallback
+    private void storagePdfPermsCallback(PluginCall call) {
+        if (getPermissionState("storage") == PermissionState.GRANTED) {
+            writePdfToDownloads(call);
+        } else {
+            call.reject("Se necesita permiso de almacenamiento para guardar el PDF en Descargas.");
+        }
+    }
+
     private void writePngToGallery(PluginCall call) {
+        writeBase64MediaFile(
+            call,
+            "horario.png",
+            ".png",
+            "image/png",
+            Environment.DIRECTORY_PICTURES,
+            "la imagen PNG",
+            "Galería (Pictures/Mi Diario)",
+            false
+        );
+    }
+
+    private void writePdfToDownloads(PluginCall call) {
+        writeBase64MediaFile(
+            call,
+            "mi-diario.pdf",
+            ".pdf",
+            "application/pdf",
+            Environment.DIRECTORY_DOWNLOADS,
+            "el archivo PDF",
+            "Descargas (Downloads/Mi Diario)",
+            true
+        );
+    }
+
+    private void writeBase64MediaFile(
+        PluginCall call,
+        String defaultName,
+        String requiredExt,
+        String mimeType,
+        String rootDir,
+        String itemLabel,
+        String locationLabel,
+        boolean useDownloadsStore
+    ) {
         String rawBase64 = call.getString("base64", "");
-        String rawFileName = call.getString("fileName", "horario.png");
+        String rawFileName = call.getString("fileName", defaultName);
 
         String cleanBase64 = rawBase64.trim();
         int commaIdx = cleanBase64.indexOf(',');
@@ -74,22 +136,22 @@ public class ScheduleExportPlugin extends Plugin {
         try {
             bytes = Base64.decode(cleanBase64, Base64.DEFAULT);
         } catch (IllegalArgumentException e) {
-            call.reject("No se pudo decodificar la imagen PNG.");
+            call.reject("No se pudo decodificar " + itemLabel + ".");
             return;
         }
 
         if (bytes == null || bytes.length == 0) {
-            call.reject("La imagen PNG generada está vacía.");
+            call.reject("El archivo generado está vacío (" + defaultName + ").");
             return;
         }
 
-        String safeName = (rawFileName == null ? "horario.png" : rawFileName.trim())
+        String safeName = (rawFileName == null ? defaultName : rawFileName.trim())
             .replaceAll("[^a-zA-Z0-9._-]", "_");
         if (safeName.isEmpty()) {
-            safeName = "horario.png";
+            safeName = defaultName;
         }
-        if (!safeName.toLowerCase().endsWith(".png")) {
-            safeName = safeName + ".png";
+        if (!safeName.toLowerCase().endsWith(requiredExt)) {
+            safeName = safeName + requiredExt;
         }
 
         Context context = getContext();
@@ -102,17 +164,17 @@ public class ScheduleExportPlugin extends Plugin {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 ContentResolver resolver = context.getContentResolver();
                 ContentValues values = new ContentValues();
-                values.put(MediaStore.Images.Media.DISPLAY_NAME, safeName);
-                values.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
-                values.put(
-                    MediaStore.Images.Media.RELATIVE_PATH,
-                    Environment.DIRECTORY_PICTURES + "/Mi Diario"
-                );
-                values.put(MediaStore.Images.Media.IS_PENDING, 1);
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, safeName);
+                values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
+                values.put(MediaStore.MediaColumns.RELATIVE_PATH, rootDir + "/Mi Diario");
+                values.put(MediaStore.MediaColumns.IS_PENDING, 1);
 
-                Uri uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                Uri collectionUri = useDownloadsStore
+                    ? MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                    : MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+                Uri uri = resolver.insert(collectionUri, values);
                 if (uri == null) {
-                    call.reject("No se pudo crear el archivo en la galería.");
+                    call.reject("No se pudo crear " + itemLabel + " en " + locationLabel + ".");
                     return;
                 }
 
@@ -128,15 +190,13 @@ public class ScheduleExportPlugin extends Plugin {
                 }
 
                 ContentValues done = new ContentValues();
-                done.put(MediaStore.Images.Media.IS_PENDING, 0);
+                done.put(MediaStore.MediaColumns.IS_PENDING, 0);
                 resolver.update(uri, done, null, null);
             } else {
-                File picturesDir = Environment.getExternalStoragePublicDirectory(
-                    Environment.DIRECTORY_PICTURES
-                );
-                File appDir = new File(picturesDir, "Mi Diario");
+                File publicDir = Environment.getExternalStoragePublicDirectory(rootDir);
+                File appDir = new File(publicDir, "Mi Diario");
                 if (!appDir.exists() && !appDir.mkdirs()) {
-                    call.reject("No se pudo crear la carpeta Pictures/Mi Diario.");
+                    call.reject("No se pudo crear la carpeta " + rootDir + "/Mi Diario.");
                     return;
                 }
                 File outFile = new File(appDir, safeName);
@@ -147,7 +207,7 @@ public class ScheduleExportPlugin extends Plugin {
                 MediaScannerConnection.scanFile(
                     context,
                     new String[] { outFile.getAbsolutePath() },
-                    new String[] { "image/png" },
+                    new String[] { mimeType },
                     null
                 );
             }
@@ -155,10 +215,10 @@ public class ScheduleExportPlugin extends Plugin {
             JSObject res = new JSObject();
             res.put("saved", true);
             res.put("fileName", safeName);
-            res.put("location", "Galería (Pictures/Mi Diario)");
+            res.put("location", locationLabel);
             call.resolve(res);
         } catch (Exception e) {
-            call.reject("Error al guardar el PNG en la galería: " + e.getMessage(), e);
+            call.reject("Error al guardar " + itemLabel + ": " + e.getMessage(), e);
         }
     }
 }

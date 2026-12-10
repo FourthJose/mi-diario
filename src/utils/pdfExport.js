@@ -1,4 +1,4 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { auth } from './firebase';
@@ -15,6 +15,8 @@ import {
   getTodayIso,
   WEEKDAY_LABELS_LONG
 } from './agenda';
+
+const MediaExport = registerPlugin('MediaExport');
 
 function blobToBase64(blob) {
   return new Promise((resolve, reject) => {
@@ -302,20 +304,50 @@ export async function exportDiaryToPdf({
   const fileName = `mi-diario-${getTodayIso()}.pdf`;
 
   if (Capacitor.isNativePlatform()) {
-    onProgress?.('Preparando para compartir...');
     const base64Data = await blobToBase64(pdfBlob);
-    const saved = await Filesystem.writeFile({
-      path: fileName,
-      data: base64Data,
-      directory: Directory.Cache
-    });
-    await Share.share({
-      title: 'Mi diario (PDF)',
-      text: 'Exportación completa de Mi diario',
-      files: [saved.uri],
-      dialogTitle: 'Compartir o guardar PDF de Mi diario'
-    });
-    return { platform: 'native', fileName, uri: saved.uri };
+
+    onProgress?.('Guardando PDF en Descargas...');
+    let savedDownload = null;
+    let downloadError = null;
+    try {
+      savedDownload = await MediaExport.savePdf({
+        base64: base64Data,
+        fileName
+      });
+    } catch (err) {
+      downloadError = err;
+    }
+
+    onProgress?.('Preparando para compartir...');
+    let cachedUri = '';
+    let shareError = null;
+    try {
+      const cached = await Filesystem.writeFile({
+        path: fileName,
+        data: base64Data,
+        directory: Directory.Cache
+      });
+      cachedUri = cached.uri;
+      await Share.share({
+        title: 'Mi diario (PDF)',
+        text: 'Exportación completa de Mi diario',
+        files: [cached.uri],
+        dialogTitle: 'Compartir PDF de Mi diario'
+      });
+    } catch (err) {
+      shareError = err;
+    }
+
+    if (!savedDownload && !cachedUri) {
+      throw downloadError || shareError || new Error('No se pudo guardar ni compartir el PDF.');
+    }
+
+    return {
+      platform: 'native',
+      fileName: savedDownload?.fileName || fileName,
+      uri: cachedUri,
+      savedLocation: savedDownload?.location || ''
+    };
   }
 
   triggerWebBlobDownload(pdfBlob, fileName);

@@ -4,7 +4,7 @@ import { Share } from '@capacitor/share';
 import { isNativeAndroidApp } from './androidApp';
 import { isLightColor } from './constants';
 
-const ScheduleExport = registerPlugin('ScheduleExport');
+const MediaExport = registerPlugin('MediaExport');
 import {
   computeAutoFitTimeRange,
   computeOverlapLayout,
@@ -681,7 +681,7 @@ export async function exportScheduleToPng(
     const dataUrl = canvas.toDataURL('image/png');
     let saved = null;
     try {
-      saved = await ScheduleExport.savePng({
+      saved = await MediaExport.savePng({
         base64: dataUrl,
         fileName
       });

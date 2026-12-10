@@ -728,7 +728,9 @@ export default function App() {
       });
       showToast(
         res?.platform === 'native'
-          ? `PDF listo (${res.fileName})`
+          ? res.savedLocation
+            ? `PDF guardado en ${res.savedLocation} (${res.fileName})`
+            : `PDF listo (${res.fileName})`
           : `Diario exportado a ${res?.fileName || 'PDF'}`,
         'success'
       );
