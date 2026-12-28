@@ -2,19 +2,13 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // =========================================================================
-    // FUNCIONES DE AUTENTICACIÓN Y ROLES
-    // =========================================================================
-
+    // auth y roles
     function isSignedIn() {
       return request.auth != null;
     }
 
-    function isOwnerEmail() {
-      return isSignedIn()
-        && request.auth.token.email is string
-        && request.auth.token.email.lower() == 'josedavidcuartasyepes@gmail.com'
-        && request.auth.token.email_verified == true;
+    function isOwnerUid() {
+      return isSignedIn() && request.auth.uid == 'qyzXwiSnodVPGP56KrOX2mA6LkH2';
     }
 
     function hasUserDoc() {
@@ -27,7 +21,7 @@ service cloud.firestore {
     }
 
     function isOwner() {
-      return isOwnerEmail() || (hasUserDoc() && myUser().get('role', '') == 'owner');
+      return isOwnerUid() || (hasUserDoc() && myUser().get('role', '') == 'owner');
     }
 
     function isApproved() {
@@ -60,10 +54,7 @@ service cloud.firestore {
         || (isAdmin() && myUser().get('canExportPdf', false) == true);
     }
 
-    // =========================================================================
-    // FUNCIONES DE VALIDACIÓN DE DATOS
-    // =========================================================================
-
+    // validaciones de datos
     function isDiaryCollection(col) {
       return col in [
         'ratings',
@@ -83,9 +74,11 @@ service cloud.firestore {
     function isValidUsername(name, nameLower) {
       return name is string
         && nameLower is string
-        && name.trim().size() >= 1
+        && name == name.trim()
+        && name.size() >= 1
         && name.size() <= 40
-        && nameLower == name.lower();
+        && nameLower == name.lower()
+        && !(nameLower in ['admin', 'owner', 'root', 'system']);
     }
 
     function isValidTimestamp(val) {
@@ -108,10 +101,22 @@ service cloud.firestore {
 
     function isValidPhotoUrl(data) {
       return !('photoUrl' in data)
-        || (data.photoUrl is string && data.photoUrl.size() <= 200000);
+        || (
+          data.photoUrl is string
+          && data.photoUrl.size() <= 200000
+          && (
+            data.photoUrl == ''
+            || data.photoUrl.matches('^https://.+')
+            || data.photoUrl.matches('^data:image/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$')
+          )
+        );
     }
 
-    // Lista blanca de campos permitidos al crear un perfil
+    function isValidProvider(data) {
+      return !('provider' in data)
+        || (data.provider is string && data.provider.size() <= 30);
+    }
+
     function hasOnlyAllowedUserCreateKeys(data) {
       return data.keys().hasOnly([
         'uid',
@@ -135,20 +140,14 @@ service cloud.firestore {
       ]);
     }
 
-    // =========================================================================
-    // COLECCIONES DEL DIARIO
-    // =========================================================================
-
+    // colecciones del diario
     match /{col}/{docId} {
       allow read: if isDiaryCollection(col) && isApproved();
       allow create, update: if isDiaryCollection(col) && canEditDiary();
       allow delete: if isDiaryCollection(col) && canEditDiary();
     }
 
-    // =========================================================================
-    // METADATOS DE LA APP
-    // =========================================================================
-
+    // metadatos de la app
     match /appMeta/diarySync {
       allow read: if isApproved();
       allow create, update: if canEditDiary();
@@ -160,10 +159,7 @@ service cloud.firestore {
       allow write: if docId != 'diarySync' && isOwner();
     }
 
-    // =========================================================================
-    // ÍNDICE DE EXCLUSIVIDAD DE NOMBRES DE USUARIO
-    // =========================================================================
-
+    // indice de nombres de usuario unicos
     match /usernames/{usernameLower} {
       allow get: if isSignedIn();
       allow list: if isAdminOrOwner();
@@ -181,7 +177,14 @@ service cloud.firestore {
       allow update: if isOwner();
 
       allow delete: if isOwner()
-        || (isSignedIn() && resource.data.get('uid', '') == request.auth.uid)
+        || (
+          isSignedIn()
+          && resource.data.get('uid', '') == request.auth.uid
+          && (
+            !existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+            || getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('usernameLower', '') != usernameLower
+          )
+        )
         || (
           isAdmin()
           && resource.data.get('uid', '') is string
@@ -191,10 +194,7 @@ service cloud.firestore {
         );
     }
 
-    // =========================================================================
-    // PERFILES DE USUARIOS, PERMISOS, JERARQUÍA Y SESIONES
-    // =========================================================================
-
+    // perfiles, permisos, jerarquia y sesiones
     match /users/{uid} {
       allow read: if isSignedIn() && (request.auth.uid == uid || isAdminOrOwner());
 
@@ -202,12 +202,13 @@ service cloud.firestore {
         && request.auth.uid == uid
         && hasOnlyAllowedUserCreateKeys(request.resource.data)
         && isValidAgendaPrefs(request.resource.data)
+        && isValidProvider(request.resource.data)
         && (!('createdAt' in request.resource.data) || isValidTimestamp(request.resource.data.createdAt))
         && (!('updatedAt' in request.resource.data) || isValidTimestamp(request.resource.data.updatedAt))
         && (
-          // A. Registro inicial del Owner
+          // registro inicial del owner
           (
-            isOwnerEmail()
+            isOwnerUid()
             && request.resource.data.uid == uid
             && request.resource.data.role == 'owner'
             && request.resource.data.hierarchy == 0
@@ -218,10 +219,11 @@ service cloud.firestore {
             && isValidPhotoUrl(request.resource.data)
           )
           ||
-          // B. Registro inicial de un usuario estándar
+          // registro inicial de usuario normal
           (
             request.resource.data.uid == uid
             && request.auth.token.email is string
+            && request.auth.token.email_verified == true
             && request.resource.data.email == request.auth.token.email.lower()
             && isValidUsername(request.resource.data.username, request.resource.data.usernameLower)
             && request.resource.data.photoUrl == ''
@@ -238,7 +240,7 @@ service cloud.firestore {
         );
 
       allow update: if isSignedIn() && (
-        // 1. El Owner gestiona cualquier perfil, pero NO puede clonar el rol 'owner' a terceros ni degradarse
+        // owner gestionando perfiles sin clonar owner ni degradarse
         (
           isOwner()
           && request.resource.data.get('uid', '') == uid
@@ -259,7 +261,7 @@ service cloud.firestore {
           )
         )
         ||
-        // 2a. Auto-edición del propio perfil APROBADO
+        // usuario aprobado editando su propio perfil
         (
           request.auth.uid == uid
           && resource.data.get('approved', false) == true
@@ -305,7 +307,7 @@ service cloud.firestore {
           )
         )
         ||
-        // 2b. Auto-gestión mínima de sesiones para usuario PENDIENTE de aprobación
+        // usuario pendiente actualizando sus sesiones
         (
           request.auth.uid == uid
           && resource.data.get('approved', false) == false
@@ -316,7 +318,7 @@ service cloud.firestore {
           && (!('updatedAt' in request.resource.data) || isValidTimestamp(request.resource.data.updatedAt))
         )
         ||
-        // 3. Un Admin gestionando a un usuario normal (aprobar, revocar, delegar permisos o limpiar sesiones)
+        // admin gestionando un usuario normal
         (
           isAdmin()
           && uid != request.auth.uid
@@ -324,6 +326,9 @@ service cloud.firestore {
           && request.resource.data.role == 'user'
           && request.resource.data.hierarchy == null
           && request.resource.data.canGrantEditDiary == false
+          && request.resource.data.approved is bool
+          && request.resource.data.canEditDiary is bool
+          && (!('canExportPdf' in request.resource.data) || request.resource.data.canExportPdf is bool)
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['approved', 'canEditDiary', 'canExportPdf', 'activeSessions', 'updatedAt'])
           && (!('updatedAt' in request.resource.data) || isValidTimestamp(request.resource.data.updatedAt))
@@ -336,17 +341,15 @@ service cloud.firestore {
           )
           && (
             request.resource.data.canEditDiary == resource.data.get('canEditDiary', false)
-            || (request.resource.data.approved == false && request.resource.data.canEditDiary == false)
             || canDelegateEditDiary()
           )
           && (
             request.resource.data.get('canExportPdf', false) == resource.data.get('canExportPdf', false)
-            || (request.resource.data.approved == false && request.resource.data.get('canExportPdf', false) == false)
             || canDelegateExportPdf()
           )
         )
         ||
-        // 4. Un Admin gestionando a otro Admin estrictamente inferior en jerarquía
+        // admin gestionando a otro admin inferior
         (
           isAdmin()
           && uid != request.auth.uid
@@ -358,6 +361,8 @@ service cloud.firestore {
           && request.resource.data.role == 'admin'
           && request.resource.data.hierarchy is int
           && request.resource.data.hierarchy > myUser().hierarchy
+          && request.resource.data.canEditDiary is bool
+          && (!('canExportPdf' in request.resource.data) || request.resource.data.canExportPdf is bool)
           && request.resource.data.canGrantEditDiary == resource.data.get('canGrantEditDiary', false)
           && request.resource.data.diff(resource.data).affectedKeys()
             .hasOnly(['hierarchy', 'canEditDiary', 'canExportPdf', 'updatedAt'])
